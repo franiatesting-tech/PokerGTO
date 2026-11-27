@@ -2,6 +2,11 @@
 
 **Última revisión: 27/11/2026 (Claude). Esta revisión SÍ implementa el encargo de `PROMPT_PARA_CLAUDE.md`** (etapas 1–3 completas, 4 y 5 parciales). Fuente de verdad operativa: este archivo. Las secciones «Historial» de abajo describen revisiones anteriores y se conservan sin cambios de fondo.
 
+## Traspaso a Codex · 27/11/2026
+- Encargo en `../CODEX_PROMPT.md` (raíz del repositorio) y reglas para agentes en `../AGENTS.md`.
+- Material para contextualizar las tablas preflop: `docs/codex/PREFLOP_SECTIONS.md` (mapa de secciones, leyendas, tamaños, rivales y notas internas, con interpretaciones a verificar), `docs/codex/sheet/*.png` (render de cada sección con colores y coordenadas) y `docs/codex/PREFLOP_SHEET_TEXT.tsv` (2.808 celdas de texto con coordenada y relleno), generados por `scripts/render-preflop-sheet.py`.
+- Pendientes principales trasladados: contexto completo de las 46 tablas, práctica preflop con decisiones de mesa, árboles de 4–5 tamaños por calle (biblioteca precalculada o subjuegos que quepan en el móvil), mesa del solver con 6 asientos e historia completa, página «Mi juego» con fortalezas/debilidades y práctica dirigida.
+
 ## Revisión 3 · 27/11/2026: spots realistas, memoria/almacenamiento, tracker y diseño «Lab»
 
 - **Rangos reales en vez de genéricos** (`src/spot/ranges.ts`): los rangos de llegada salen de la secuencia preflop real y de las tablas de referencia. Bote simple: tabla de open de la posición (categoría «tight (micros)») contra la de call del que paga, con umbral en el tamaño de la hoja más cercano al open real. Supuesto declarado: quien paga un open mayor también paga uno menor. Bote de 3bet: categorías de 3bet contra las de pagar 3bet. Limp y 4bet+ usan rangos genéricos, y se dice. En tus 1.510 decisiones heads-up postflop, **986** reciben rangos de las tablas.
