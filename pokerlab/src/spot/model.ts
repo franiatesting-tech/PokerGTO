@@ -106,6 +106,8 @@ export interface ActionEvent extends EventBase {
   minRaiseTo?: number | null;
   /** Acción voluntaria (no ciegas). */
   isDecision: boolean;
+  /** Etiqueta del menú (solo en rutas del solver). */
+  label?: string;
 }
 export interface StreetEvent extends EventBase {
   kind: "street";

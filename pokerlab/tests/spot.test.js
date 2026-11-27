@@ -63,7 +63,13 @@ test("scenario from history keeps pot/stack, encodes the street line and lists a
   assert.equal(sc.origin.oopPosition, "BB");
   assert.deepEqual(sc.line.map((l) => l.code), ["X", "B50", "R150"]);
   assert.equal(sc.decisionStep.code, "C");
-  assert.deepEqual(sc.input.addedLines, [["X", "B50"], ["X", "B50", "R150"]]);
+  assert.deepEqual(sc.input.addedLines, [], "only menu sizes in the tree: history is translated, not added");
+  assert.equal(sc.input.betSizes, "33%, 67%, 100%, 120%, a");
+  assert.deepEqual(sc.line.map((l) => l.menuGuess), ["Pasar", "2/3 bote", "Subir 2/3"]);
+  assert.ok(Math.abs(sc.line[1].frac - 5 / 9.5) < 1e-9);
+  assert.ok(Math.abs(sc.line[2].frac - 10 / 19.5) < 1e-9);
+  assert.equal(sc.decisionStep.menuGuess, "Igualar");
+  assert.ok(sc.differences.some((d) => d.field === "Línea de la calle" && d.status === "aproximado"));
   assert.ok(sc.input.ip.includes("AhKd"), "hero combo must be added to the hero range");
   assert.ok(sc.assumptions.some((a) => a.includes("SUPUESTOS")));
   assert.ok(sc.differences.some((d) => d.status === "supuesto"));
@@ -167,7 +173,8 @@ test("private history: every hand validates, no future leakage, coverage counted
       if (c === "proxy") {
         const sc = scenarioFromHistory(s, d);
         assert.ok(sc.input.pot > 0 && sc.input.stack >= 0, h.id);
-        for (const l of sc.input.addedLines) assert.ok(l.every((x) => /^(X|C|F|[BRA]\d+)$/.test(x)), h.id);
+        assert.deepEqual(sc.input.addedLines, [], h.id);
+        for (const l of [...sc.line, sc.decisionStep]) if (["bet", "raise"].includes(l.kind)) assert.ok(l.frac > 0 && Number.isFinite(l.frac), h.id);
         scenarios++;
       }
     }

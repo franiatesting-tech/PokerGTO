@@ -1,26 +1,27 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { solvePlans, isMemoryError } from "../src/solve-plan.js";
-const input = { board: "Ks 3s 9d", oop: "KK", ip: "QQ", pot: 6.5, stack: 100, betSizes: "33%, 75%, a", raiseSizes: "2.5x", rakeRate: 0.1, rakeCap: 25, unit: 10, bonus: 0, addedLines: [["X", "B50"]] };
-test("memory fallback preserves cards, ranges, pot, stack, rake and added lines", () => {
+import { MENU_DEFAULT, isMenuSizes } from "../src/spot/menu.ts";
+const input = { board: "Ks 3s 9d", oop: "KK", ip: "QQ", pot: 6.5, stack: 100, ...MENU_DEFAULT, rakeRate: 0.1, rakeCap: 25, unit: 10, bonus: 0, addedLines: [] };
+test("every memory plan stays inside the PokerLab menu and keeps the spot", () => {
   const plans = solvePlans(input);
-  assert.deepEqual(plans.map((p) => p.reason), [
-    "Árbol solicitado",
-    "Árbol solicitado (comprimido)",
-    "Una apuesta y all-in",
-    "Una apuesta y all-in (comprimido)",
-    "Una apuesta y un raise",
-    "Una apuesta y un raise (comprimido)",
-    "Una apuesta, sin raises opcionales",
-    "Una apuesta, sin raises opcionales (comprimido)",
-  ]);
-  for (const p of plans)
+  assert.equal(plans[0].reason, "Árbol solicitado");
+  assert.equal(plans[0].input.betSizes, "33%, 67%, 100%, 120%, a");
+  assert.equal(plans[1].input.compress, true, "compressed copy of the same tree comes second");
+  for (const p of plans) {
+    assert.ok(isMenuSizes(p.input.betSizes), p.input.betSizes);
+    assert.ok(p.input.raiseSizes === "" || isMenuSizes(p.input.raiseSizes), p.input.raiseSizes);
     for (const k of ["board", "oop", "ip", "pot", "stack", "rakeRate", "rakeCap", "unit", "bonus"]) assert.equal(p.input[k], input[k]);
-  for (const p of plans) assert.deepEqual(p.input.addedLines, input.addedLines);
-  assert.equal(plans[1].input.betSizes, input.betSizes, "compression keeps the requested tree");
+  }
+  assert.equal(plans.at(-1).input.betSizes, "67%");
 });
-test("compression and simplification can be disabled; memory error text is recognised", () => {
+test("plans never re-add sizes the user switched off", () => {
+  const plans = solvePlans({ ...input, betSizes: "33%, 100%, a", raiseSizes: "a" });
+  for (const p of plans) {
+    assert.ok(!p.input.betSizes.includes("67%") && !p.input.betSizes.includes("120%"), p.input.betSizes);
+    assert.ok(["a", ""].includes(p.input.raiseSizes), p.input.raiseSizes);
+  }
   assert.deepEqual(solvePlans(input, false, false).map((p) => p.reason), ["Árbol solicitado"]);
-  assert.deepEqual(solvePlans(input, true, false).length, 4);
   assert.ok(isMemoryError("El árbol requiere 573.1 MB. Límite 192 MB; reduce rangos"));
+  assert.ok(isMemoryError("Too many nodes"));
 });

@@ -309,3 +309,12 @@
 .sp-decision-jumps .play { margin-left: auto; }
 .sp-actions .sp-action:disabled { opacity: 1; cursor: default; }
 .sp-actions .sp-action:disabled:not(.is-best):not(.is-near):not(.is-worse) { opacity: 0.55; }
+
+/* Decisión primero: móvil mesa → decisión → historia; escritorio mesa | decisión+historia. */
+.sp-grid.decision-first { grid-template-areas: "left slot" "left right"; grid-template-rows: auto 1fr; }
+.sp-grid.decision-first .sp-left { grid-area: left; }
+.sp-grid.decision-first .sp-slot { grid-area: slot; display: grid; gap: var(--sp-3); min-width: 0; }
+.sp-grid.decision-first .sp-right { grid-area: right; }
+@media (max-width: 950px) {
+  .sp-grid.decision-first { grid-template-areas: "left" "slot" "right"; grid-template-rows: auto; }
+}

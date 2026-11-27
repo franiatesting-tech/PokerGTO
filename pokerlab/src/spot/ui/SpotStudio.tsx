@@ -43,13 +43,26 @@ export function eventText(spot: StudySpot, e: TimelineEvent): string {
   const a = e as ActionEvent;
   const who = seatName(spot, a.actor);
   if (a.action === "pending") return `${who}: decisión pendiente`;
+  if (a.label) return `${who} · ${a.label}`;
+  // Fracción del bote de apuestas reales (misma convención que el menú).
+  const frac = (() => {
+    if (a.raiseTo == null || a.potBefore == null || a.amountAdded == null) return null;
+    const toCall = a.toCall || 0;
+    const mine = a.raiseTo - a.amountAdded;
+    const opp = mine + toCall;
+    const base = a.potBefore + toCall;
+    return base > 0 ? (a.raiseTo - opp) / base : null;
+  })();
+  const pctTxt = frac != null && Number.isFinite(frac) ? ` (${Math.round(frac * 100)} % bote)` : "";
+  if (a.action === "fold") return `${who} no va`;
+  if (a.action === "check") return `${who} pasa`;
   if (a.action.startsWith("post")) return `${who} pone ${fmtBb(a.amountAdded)} bb`;
-  if (a.action === "call") return `${who} call ${fmtBb(a.amountAdded)} bb${a.allIn ? " (all-in)" : ""}`;
-  if (a.action === "bet") return `${who} bet ${fmtBb(a.raiseTo ?? a.amountAdded)} bb${a.allIn ? " (all-in)" : ""}`;
+  if (a.action === "call") return `${who} iguala ${fmtBb(a.amountAdded)} bb${a.allIn ? " (all-in)" : ""}`;
+  if (a.action === "bet") return `${who} apuesta ${fmtBb(a.raiseTo ?? a.amountAdded)} bb${a.allIn ? " (all-in)" : pctTxt}`;
   if (a.action === "raise")
     return a.raiseTo != null
-      ? `${who} raise a ${fmtBb(a.raiseTo)} bb (+${fmtBb(a.amountAdded)})${a.allIn ? " all-in" : ""}`
-      : `${who} raise (tamaño no indicado)`;
+      ? `${who} sube a ${fmtBb(a.raiseTo)} bb${a.allIn ? " (all-in)" : a.street === "preflop" ? "" : pctTxt}`
+      : `${who} sube (tamaño no indicado)`;
   return `${who} ${ACTION_LABEL[a.action].toLowerCase()}`;
 }
 
@@ -73,7 +86,7 @@ export function SpotHeader({ spot, snap, extra }: { spot: StudySpot; snap: Snaps
         </span>
         {extra}
       </div>
-      <dl className="sp-metrics">
+      <dl className="sp-metrics" tabIndex={0} aria-label="Métricas del spot (desplazable)">
         <div>
           <dt>Héroe</dt>
           <dd>
@@ -253,7 +266,9 @@ export function Timeline({
   const maxIndex = spot.events.filter((e) => !(e.kind === "action" && e.action === "pending")).length;
   const listRef = useRef<HTMLOListElement>(null);
   useEffect(() => {
-    listRef.current?.querySelector(".is-now")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    // Solo desplaza la lista (el marcador «Ahora» es el último); nunca la página.
+    const list = listRef.current;
+    if (list) list.scrollTop = list.scrollHeight;
   }, [index]);
   const pick = (e: TimelineEvent) => (onSelectEvent ? onSelectEvent(e) : onIndex(e.i));
   return (
@@ -408,6 +423,7 @@ export function SpotStudio({
   headerExtra,
   children,
   pickHint,
+  decisionFirst = false,
 }: {
   spot: StudySpot;
   index: number;
@@ -418,19 +434,22 @@ export function SpotStudio({
   headerExtra?: React.ReactNode;
   children?: React.ReactNode;
   pickHint?: string;
+  /** En móvil, la decisión va justo después de la mesa (solver y práctica). */
+  decisionFirst?: boolean;
 }) {
   const snap = useMemo(() => snapshotAt(spot, index), [spot, index]);
   return (
     <div className="sp-studio">
       <SpotHeader spot={spot} snap={snap} extra={headerExtra} />
-      <div className="sp-grid">
-        <div className="sp-left">
+      <div className={"sp-grid" + (decisionFirst ? " decision-first" : "")}>
+        <div className="sp-left" id="sec-mesa">
           <StudyTable spot={spot} snap={snap} />
           <HeroHand spot={spot} snap={snap} blockers={blockers} onPickHint={pickHint} />
         </div>
-        <div className="sp-right">
+        {decisionFirst && <div className="sp-slot" id="sec-decision">{children}</div>}
+        <div className="sp-right" id="sec-historia">
           <Timeline spot={spot} index={index} onIndex={onIndex} onDeclare={onDeclare} onSelectEvent={onSelectEvent} />
-          {children}
+          {!decisionFirst && children}
         </div>
       </div>
       {spot.warnings.length > 0 && (

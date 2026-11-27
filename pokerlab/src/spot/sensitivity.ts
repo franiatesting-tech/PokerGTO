@@ -35,8 +35,9 @@ export function sensitivityVariants(input: any, heroRole: "OOP" | "IP" | null): 
   const wideH = widen(input[hero], board);
   if (wideH !== input[hero])
     out.push({ id: "hero-wide", label: "Tu rango más amplio", change: `${hero.toUpperCase()}: + ${wideH.slice(input[hero].length + 1)}`, input: { ...input, [hero]: wideH } });
-  const sizes = input.betSizes.replace(/\s/g, "") === "50%,100%,a" ? "33%, 75%, a" : "50%, 100%, a";
-  out.push({ id: "sizes", label: "Otros tamaños de apuesta", change: `apuestas ${input.betSizes} → ${sizes}`, input: { ...input, betSizes: sizes } });
+  // Variante de tamaños DENTRO del menú: 1/3, bote y all-in frente al menú activo.
+  const sizes = input.betSizes.replace(/\s/g, "") === "33%,100%,a" ? "33%, 67%, 100%, 120%, a" : "33%, 100%, a";
+  out.push({ id: "sizes", label: "Otro subconjunto del menú", change: `apuestas ${input.betSizes} → ${sizes}`, input: { ...input, betSizes: sizes } });
   return out;
 }
 

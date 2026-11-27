@@ -2,6 +2,7 @@
 // exacta de supuestos y diferencias. Nunca se presenta como el análisis GTO de
 // la mano: los rangos de llegada son hipótesis editables.
 import { expandRange } from "../solver.js";
+import { MENU_DEFAULT, pseudoHarmonic, MENU_SIZES } from "./menu.ts";
 import { handClassOf } from "./cards.ts";
 import {
   classifyDecision,
@@ -35,6 +36,10 @@ export interface LineStep {
   /** bb totales de la calle tras bet/raise/all-in (como el motor). */
   amount: number;
   code: string;
+  /** Fracción del bote con la convención del motor (apuesta: /bote; raise: /bote tras igualar). */
+  frac?: number | null;
+  /** Opción del menú a la que se traduce con el menú completo (antes de resolver). */
+  menuGuess?: string;
 }
 export interface Difference {
   field: string;
@@ -126,6 +131,8 @@ export function scenarioFromHistory(
   for (const e of spot.events.slice(startIdx, decisionIndex + 1)) {
     if (e.kind !== "action") continue;
     const player = e.actor === oop ? "OOP" : "IP";
+    const other = e.actor === oop ? ip : oop;
+    const before = { me: contrib[e.actor], opp: contrib[other], pot: e.potBefore as number };
     contrib[e.actor] += e.amountAdded || 0;
     const total = contrib[e.actor];
     let kind: LineStep["kind"] =
@@ -150,14 +157,33 @@ export function scenarioFromHistory(
         : kind === "call"
           ? "C"
           : (kind === "bet" ? "B" : kind === "raise" ? "R" : "A") + chips(amount);
-    line.push({ player, kind, amount, code });
+    // Fracción del bote con la convención del motor.
+    let frac: number | null = null;
+    if (kind === "bet" || kind === "raise" || kind === "allin") {
+      const toCall = Math.max(0, before.opp - before.me);
+      frac = before.opp > before.me ? (total - before.opp) / (before.pot + toCall) : (total - before.me) / before.pot;
+    }
+    const sizes = MENU_SIZES.filter((m) => m.frac != null);
+    const guess =
+      kind === "allin"
+        ? "All-in"
+        : frac != null
+          ? (() => {
+              const f = pseudoHarmonic(frac, sizes.map((m) => m.frac as number));
+              const m = sizes.find((x) => x.frac === f)!;
+              return kind === "raise" ? m.raise : m.bet;
+            })()
+          : kind === "fold"
+            ? "No ir"
+            : kind === "check"
+              ? "Pasar"
+              : "Igualar";
+    line.push({ player, kind, amount, code, frac, menuGuess: guess });
   }
   const decisionStep = line.pop()!;
+  // Menú de PokerLab: el árbol solo contiene sus tamaños. La línea histórica se
+  // traduce al menú tras resolver (mapeo pseudo-armónico), no se añade.
   const addedLines: string[][] = [];
-  [...line, decisionStep].forEach((s, k, all) => {
-    if (["bet", "raise", "allin"].includes(s.kind))
-      addedLines.push(all.slice(0, k + 1).map((x) => x.code));
-  });
   const board = snap.board;
   let oopRange = opts.oop || DEFAULT_RANGES.oop,
     ipRange = opts.ip || DEFAULT_RANGES.ip;
@@ -181,8 +207,8 @@ export function scenarioFromHistory(
     ip: ipRange,
     pot: start.pot as number,
     stack: eff,
-    betSizes: opts.betSizes || "33%, 75%, a",
-    raiseSizes: opts.raiseSizes || "2.5x",
+    betSizes: opts.betSizes || MENU_DEFAULT.betSizes,
+    raiseSizes: opts.raiseSizes ?? MENU_DEFAULT.raiseSizes,
     rakeRate: rake.rate ?? 0.1,
     rakeCap: rake.capBb ?? 1000,
     unit,
@@ -195,16 +221,16 @@ export function scenarioFromHistory(
     `Rangos de llegada SUPUESTOS: OOP (${pos(oop)}) «${opts.oop || DEFAULT_RANGES.oop}» e IP (${pos(ip)}) «${opts.ip || DEFAULT_RANGES.ip}». No se han reconstruido a partir de la secuencia observada.`,
     `El árbol empieza al inicio del ${streetName.toLowerCase()}: bote ${fmt(input.pot)} bb y stack efectivo ${fmt(eff)} bb. Las calles anteriores solo constan en la cronología; no condicionan los rangos.`,
     line.length
-      ? `La línea histórica del ${streetName.toLowerCase()} (${line.map((l) => `${l.player} ${l.kind}${l.amount ? " " + fmt(l.amount) : ""}`).join(" → ")}) se añade al árbol para poder llegar a la decisión.`
-      : `Tu decisión es la primera acción del ${streetName.toLowerCase()}: corresponde a la raíz del árbol${heroRole === "IP" ? " tras el check de OOP" : ""}.`,
+      ? `Línea histórica del ${streetName.toLowerCase()} traducida al menú: ${line.map((l) => `${l.player} ${l.kind}${l.frac != null ? ` ${fmt(l.amount)} bb (${fmt(l.frac * 100)} % del bote) → ${l.menuGuess}` : ""}`).join(" · ")}. Los tamaños reales fuera del menú se representan con la opción más próxima (mapeo pseudo-armónico).`
+      : `Tu decisión es la primera acción del ${streetName.toLowerCase()}: corresponde a la raíz del árbol${heroRole === "IP" ? " tras el pase de OOP" : ""}.`,
     `Rake: ${rake.model}. ${rake.note}`,
     spot.bonus
       ? `Bonus conocido de ${fmt(spot.bonus)} bb incluido en el bote y excluido de la base de rake.`
       : "Sin bonus conocido en esta mano.",
-    `Tamaños alternativos discretos: apuestas ${input.betSizes}; raises ${input.raiseSizes}. Un tamaño fuera de esta lista no existe en el árbol salvo la línea histórica añadida.`,
+    `Decisiones limitadas al menú de PokerLab: no ir, pasar, igualar, 1/3, 2/3, bote, overbet 120 % y all-in (apuestas: ${input.betSizes}; raises: ${input.raiseSizes || "ninguno"}). Si no cabe en memoria se quitan opciones del menú, nunca se añaden otras.`,
     ["bet", "raise", "allin"].includes(decisionStep.kind)
-      ? `La acción tomada (${decisionStep.kind} ${fmt(decisionStep.amount)} bb) se añade como opción del árbol para comparar su EV con las alternativas.`
-      : `La acción tomada (${decisionStep.kind}) ya forma parte de cualquier árbol.`,
+      ? `Acción tomada: ${decisionStep.kind} ${fmt(decisionStep.amount)} bb${decisionStep.frac != null ? ` (${fmt(decisionStep.frac * 100)} % del bote)` : ""} → se compara como «${decisionStep.menuGuess}».`
+      : `La acción tomada (${decisionStep.menuGuess}) existe en cualquier árbol.`,
   );
   if (start.active.length === 2 && (start.stacks[oop] as number) !== (start.stacks[ip] as number))
     assumptions.push(
@@ -244,17 +270,18 @@ export function scenarioFromHistory(
     },
     {
       field: "Línea de la calle",
-      real: line.length ? line.map((l) => l.code).join(" ") : "Sin acciones previas",
-      scenario: line.length ? "Añadida al árbol" : "Raíz",
-      status: line.length ? "igual" : "igual",
+      real: line.length ? line.map((l) => `${l.player} ${l.kind}${l.frac != null ? " " + fmt(l.amount) + " bb" : ""}`).join(" · ") : "Sin acciones previas",
+      scenario: line.length ? line.map((l) => l.menuGuess).join(" · ") : "Raíz",
+      status: line.some((l) => l.frac != null && !MENU_SIZES.some((m) => m.frac != null && Math.abs((m.frac as number) - (l.frac as number)) < 0.02)) ? "aproximado" : "igual",
     },
     {
       field: "Acción tomada en la mano",
       real: decision.action + (decision.raiseTo ? " " + fmt(decision.raiseTo) + " bb" : ""),
-      scenario: ["bet", "raise", "allin"].includes(decisionStep.kind)
-        ? "Tamaño exacto añadido al árbol (" + decisionStep.code + ")"
-        : "Existe en todo árbol (" + decisionStep.kind + ")",
-      status: "igual",
+      scenario: decisionStep.menuGuess || decisionStep.kind,
+      status:
+        decisionStep.frac != null && !MENU_SIZES.some((m) => m.frac != null && Math.abs((m.frac as number) - (decisionStep.frac as number)) < 0.02) && decisionStep.kind !== "allin"
+          ? "aproximado"
+          : "igual",
     },
     {
       field: "Rake",

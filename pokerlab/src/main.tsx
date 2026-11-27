@@ -54,11 +54,13 @@ import SolverWorker from "./solver.worker?worker&inline";
 import ImportWorker from "./import.worker?worker&inline";
 import "./style.css";
 import "./spot/ui/spot.css";
+import "./theme.css";
 import { ProLab, comboKey } from "./pro";
 import {PreflopLab} from "./preflop";
 import preflopSource from "./preflop-charts.json";
 import {preflopQuestion,historyClusters,weightedCombo,similarSolvedRun,chartForHand} from "./practice-utils.js";
 import { spotFromRun } from "./spot/from-solver.ts";
+import { MENU_DEFAULT, labelNode } from "./spot/menu.ts";
 const fmt = (n: number, d = 1): string =>
   new Intl.NumberFormat("es-ES", {
     minimumFractionDigits: d,
@@ -354,7 +356,8 @@ function App() {
     [srs, setSrs] = useState<Record<string, any>>({}),
     [coverageStreet, setCoverageStreet] = useState("Todas"),
     [practiceView, setPracticeView] = useState<number | null>(null),
-    [preflopFocus, setPreflopFocus] = useState<any>(null);
+    [preflopFocus, setPreflopFocus] = useState<any>(null),
+    [pickerOpen, setPickerOpen] = useState(false);
   const worker = useRef<Worker | null>(null),
     fileInput = useRef<HTMLInputElement>(null);
   const message = (t: string) => {
@@ -368,7 +371,10 @@ function App() {
   useEffect(() => {
     db.get("pro-solutions").then((s) => setProSolutions(s || [])).catch(() => {});
   }, [page]);
-  useEffect(() => setPracticeView(null), [drill?.created, preflopDrill?.created]);
+  useEffect(() => {
+    setPracticeView(null);
+    setPickerOpen(false);
+  }, [drill?.created, preflopDrill?.created]);
   const clusters=useMemo(()=>historyClusters(hands,preflopSource.charts),[hands]);
   const saveSrs = (next: Record<string, any>) => {
     setSrs(next);
@@ -399,7 +405,8 @@ function App() {
     scenario: run.scenario ? { assumptions: run.scenario.assumptions, heroRole: run.scenario.heroRole, origin: run.scenario.origin } : null,
   });
   const openProQuestion = (run: any, origin: string, nodeArg?: any, comboArg?: any) => {
-    const n = nodeArg || run?.root,
+    const raw = nodeArg || run?.root;
+    const n = raw && run ? labelNode(run.nodes, raw) : raw,
       c = comboArg || weightedCombo(n);
     if (!c || !n?.actions?.length) {
       message("La solución guardada no tiene decisiones entrenables en ese nodo. Abre el árbol y elige otro.");
@@ -431,7 +438,7 @@ function App() {
     const deck='AKQJT98765432'.split('').flatMap(r=>['s','h','d','c'].map(s=>r+s));
     for(let i=deck.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[deck[i],deck[j]]=[deck[j],deck[i]];}
     const street=3+Math.floor(Math.random()*3),board=deck.slice(0,street).join(' ');
-    setStudySeed({input:{board,oop:'AA,KK,QQ,JJ,AKs,AQs,AJs',ip:'TT,99,88,KQs,QJs,JTs,AKo',pot:street===3?6.5:street===4?14:24,stack:street===3?80:street===4?70:60,betSizes:'33%, 75%',raiseSizes:'2.5x',rakeRate:.1,rakeCap:25,unit:10,bonus:0,roundRake:true,addedLines:[],locked:[]},note:'Spot aleatorio de estudio. Ajusta ambos rangos y los tamaños; la respuesta aparece después de calcular.',created:Date.now()});
+    setStudySeed({input:{board,oop:'AA,KK,QQ,JJ,AKs,AQs,AJs',ip:'TT,99,88,KQs,QJs,JTs,AKo',pot:street===3?6.5:street===4?14:24,stack:street===3?80:street===4?70:60,...MENU_DEFAULT,rakeRate:.1,rakeCap:25,unit:10,bonus:0,roundRake:true,addedLines:[],locked:[]},note:'Spot aleatorio de estudio. Ajusta ambos rangos y los tamaños; la respuesta aparece después de calcular.',created:Date.now()});
     navigate('Estudio');
   };
   const reopenDrill = (d: any) => {
@@ -530,7 +537,8 @@ function App() {
       setInstallEvent(e);
     };
     window.addEventListener("beforeinstallprompt", onInstall);
-    if ("serviceWorker" in navigator && location.protocol !== "file:")
+    // Sin service worker dentro de un marco (p. ej. Artifact de claude.ai) ni en file://.
+    if ("serviceWorker" in navigator && location.protocol !== "file:" && window.top === window.self)
       navigator.serviceWorker.register("./sw.js").catch(() => {});
     return () => {
       worker.current?.terminate();
@@ -825,7 +833,10 @@ function App() {
       <div className="workspace">
         <header className="topbar">
           <div className="mobile-brand">
-            <Spade fill="currentColor" size={21} /> PokerLab<span>GTO</span>
+            <span className="brand-dot" aria-hidden="true">
+              <Spade fill="currentColor" size={15} />
+            </span>
+            <span className="mobile-title">{{ Inicio: "PokerLab", Estudio: "Solver", "Mis manos": "Mis manos", Práctica: "Práctica", Preflop: "Preflop", Más: "Más" }[page] || page}</span>
           </div>
           <div className="breadcrumb">
             Mi espacio <ChevronRight size={13} />
@@ -843,7 +854,9 @@ function App() {
             >
               <Upload size={19} />
             </button>
-            <span className="avatar compact">D</span>
+            <button className="icon-button" aria-label="Ajustes, academia y datos" onClick={() => navigate("Más")}>
+              <Settings size={19} />
+            </button>
           </div>
         </header>
         <main>
@@ -859,209 +872,116 @@ function App() {
             }}
           />
           {page === "Inicio" && (
-            <>
-              <div className="page-heading">
-                <div>
-                  <div className="eyebrow">TU LABORATORIO PERSONAL</div>
-                  <h1>
-                    Tu juego, bajo la lupa<span>.</span>
-                  </h1>
-                  <p>Entiende tus decisiones. Construye un juego más sólido.</p>
+            <div className="home">
+              <section className="home-hero" aria-label="Resumen">
+                <div className="home-hero-top">
+                  <div>
+                    <span className="eyebrow">TU LABORATORIO · {filter === "Todos" ? "NL2 + NL10" : filter}</span>
+                    <h1 className="home-title">
+                      {stats.n ? (
+                        <>
+                          <span className={stats.net >= 0 ? "positive" : "negative"}>{euro(stats.net)}</span> en {fmt(stats.n, 0)} manos
+                        </>
+                      ) : (
+                        "Importa tus manos para empezar"
+                      )}
+                    </h1>
+                    <p className="home-sub">Resultado observado tras rake. No mide la calidad de tus decisiones.</p>
+                  </div>
+                  <button className="icon-button" aria-label="Importar historial" disabled={importing} onClick={() => fileInput.current?.click()}>
+                    <Upload size={18} />
+                  </button>
                 </div>
+                <div className="kpi-row" role="list">
+                  <div className="kpi" role="listitem">
+                    <small>bb/100</small>
+                    <b className={stats.bb >= 0 ? "positive" : "negative"}>{signed(stats.n ? (stats.bb / stats.n) * 100 : 0)}</b>
+                  </div>
+                  <div className="kpi" role="listitem">
+                    <small>VPIP / PFR</small>
+                    <b>
+                      {fmt(stats.vpip, 0)} / {fmt(stats.pfr, 0)}
+                    </b>
+                  </div>
+                  <div className="kpi" role="listitem">
+                    <small>Decisiones</small>
+                    <b>{fmt(stats.decisions, 0)}</b>
+                  </div>
+                  <div className="kpi" role="listitem">
+                    <small>Validadas GTO</small>
+                    <b>0</b>
+                  </div>
+                </div>
+              </section>
+              <section className="next-step" aria-label="Siguiente paso">
+                {proSolutions.length > 0 && (
+                  <button
+                    className="next-card primary-card"
+                    onClick={() => {
+                      setOpenRequest({ runId: proSolutions[0].runId, path: proSolutions[0].decisionPath || [], comboKey: proSolutions[0].scenario?.heroCombo ? comboKey(proSolutions[0].scenario.heroCombo) : "", created: Date.now() });
+                      navigate("Estudio");
+                    }}
+                  >
+                    <Layers size={20} />
+                    <span>
+                      <b>Continuar último solve</b>
+                      <small>
+                        {proSolutions[0].input.board} · bote {fmt(proSolutions[0].input.pot)} bb{proSolutions[0].context ? " · de tu mano" : ""}
+                      </small>
+                    </span>
+                    <ArrowRight size={18} />
+                  </button>
+                )}
                 <button
-                  className="primary desktop-import"
-                  disabled={importing}
-                  onClick={() => fileInput.current?.click()}
+                  className="next-card"
+                  onClick={() => {
+                    setPracticeMode(dueItems(srs).length ? "review" : "random");
+                    navigate("Práctica");
+                  }}
                 >
-                  <Upload size={16} />
-                  {importing ? "Importando…" : "Importar manos"}
+                  <Target size={20} />
+                  <span>
+                    <b>{dueItems(srs).length ? `${dueItems(srs).length} repasos pendientes` : "Entrenar decisiones"}</b>
+                    <small>{attempts.length} decisiones entrenadas · repaso espaciado</small>
+                  </span>
+                  <ArrowRight size={18} />
                 </button>
-              </div>
-              <section className="journey" aria-label="Ruta de estudio">
-                <button onClick={()=>navigate('Preflop')}><span>01 · BASE</span><BookOpen/><b>Explora preflop</b><small>Qué jugar según la secuencia y los asientos</small><ArrowRight size={16}/></button>
-                <button onClick={()=>navigate('Mis manos')}><span>02 · EVIDENCIA</span><ChartNoAxesCombined/><b>Revisa tus manos</b><small>Filtra decisiones y reconstruye cada bote</small><ArrowRight size={16}/></button>
-                <button onClick={()=>navigate('Estudio')}><span>03 · CÁLCULO</span><Layers/><b>Resuelve un spot</b><small>Rangos, rake, frecuencias y EV condicional</small><ArrowRight size={16}/></button>
-                <button onClick={()=>navigate('Práctica')}><span>04 · APRENDIZAJE</span><Target/><b>Entrena</b><small>Elige una acción y compara su EV</small><ArrowRight size={16}/></button>
+              </section>
+              <section className="quick-grid" aria-label="Accesos rápidos">
+                {[
+                  { p: "Mis manos", icon: ChartNoAxesCombined, t: "Revisar manos", d: "Replayer y cobertura" },
+                  { p: "Estudio", icon: Layers, t: "Resolver spot", d: "Menú ⅓ · ⅔ · bote · 1,2× · all-in" },
+                  { p: "Preflop", icon: BookOpen, t: "Tablas preflop", d: "46 tablas de referencia" },
+                  { p: "Práctica", icon: Target, t: "Practicar", d: "Preflop y postflop" },
+                ].map(({ p, icon: Icon, t, d }) => (
+                  <button key={p} className="quick-card" onClick={() => navigate(p)}>
+                    <Icon size={20} />
+                    <b>{t}</b>
+                    <small>{d}</small>
+                  </button>
+                ))}
               </section>
               <FilterBar />
-              <div className="dashboard-grid">
-                <div className="main-column">
-                  <section className="hero-panel">
-                    <div>
-                      <Badge tone="green">
-                        <i className="dot lime" />
-                        HISTORIAL REAL
-                      </Badge>
-                      <h2>
-                        Cada decisión
-                        <br />
-                        cuenta.
-                      </h2>
-                      <p>
-                        {fmt(stats.n, 0)} manos para conocer mejor tu juego.
-                      </p>
-                      <button
-                        className="light-link"
-                        onClick={() => navigate("Mis manos")}
-                      >
-                        Explorar mi análisis <ArrowRight size={17} />
-                      </button>
-                    </div>
-                    <div className="hero-art" aria-hidden="true">
-                      <div className="orbit o1" />
-                      <div className="orbit o2" />
-                      <div className="art-cards">
-                        <Card value="As" />
-                        <Card value="Kh" />
-                      </div>
-                      <div className="chip chip1">PL</div>
-                      <div className="chip chip2" />
-                    </div>
-                  </section>
-                  <div className="stats-grid">
-                    <div className="stat">
-                      <span>
-                        Resultado neto <Info size={13} />
-                      </span>
-                      <strong
-                        className={stats.net >= 0 ? "positive" : "negative"}
-                      >
-                        {euro(stats.net)}
-                      </strong>
-                      <small>Después del rake · con filtros</small>
-                    </div>
-                    <div className="stat">
-                      <span>Winrate</span>
-                      <strong>
-                        {signed(stats.n ? (stats.bb / stats.n) * 100 : 0)}{" "}
-                        <em>bb/100</em>
-                      </strong>
-                      <small>Muestra corta, alta variabilidad</small>
-                    </div>
-                    <div className="stat">
-                      <span>Manos analizadas</span>
-                      <strong>{fmt(stats.n, 0)}</strong>
-                      <small>
-                        {fmt(stats.decisions, 0)} decisiones reconstruidas
-                      </small>
-                    </div>
-                  </div>
-                  <Chart hands={filtered} unit={unit} setUnit={setUnit} />
-                  <section className="panel">
-                    <SectionTitle
-                      title="Spots para revisar"
-                      aside={
-                        <button
-                          className="text-button"
-                          onClick={() => navigate("Mis manos")}
-                        >
-                          Ver manos <ArrowUpRight size={14} />
-                        </button>
-                      }
-                    />
-                    <p className="section-description">
-                      Tus manos más recientes con una decisión heads-up postflop que puedes llevar al solver. El resultado no mide un error GTO.
-                    </p>
-                    {reviewSeeds.map((h) => (
-                        <HandRow key={h.id} h={h} />
-                      ))}
-                  </section>
-                </div>
-                <div className="side-column">
-                  <section className="panel next-panel">
-                    <div className="eyebrow">
-                      <Target size={15} />
-                      SIGUIENTE PASO
-                    </div>
-                    <h2>
-                      Del análisis
-                      <br />a la práctica.
-                    </h2>
-                    <p>
-                      Resuelve un river y entrena con las frecuencias y EV de
-                      esa solución.
-                    </p>
-                    <div className="mini-board">
-                      {["Ks", "3s", "9d", "3c", "Qd"].map((c) => (
-                        <Card key={c} value={c} small />
-                      ))}
-                    </div>
-                    <div className="mini-info">
-                      <span>River · Heads-up</span>
-                      <Badge>Rangos supuestos</Badge>
-                    </div>
-                    <button
-                      className="primary full"
-                      onClick={() => {
-                        if (proSolutions.length) {
-                          openProQuestion(proSolutions[0], "Tu solución postflop más reciente.", proSolutions[0].decisionPath ? proSolutions[0].nodes[JSON.stringify(proSolutions[0].decisionPath)] : undefined);
-                          navigate("Práctica");
-                        } else navigate("Estudio");
-                      }}
-                    >
-                      {proSolutions.length ? "Practicar mi último solve" : "Abrir el laboratorio"}
-                      <ArrowRight size={16} />
+              <section className="panel compact-panel">
+                <SectionTitle
+                  title="Manos para llevar al solver"
+                  aside={
+                    <button className="text-button" onClick={() => navigate("Mis manos")}>
+                      Ver todas <ArrowUpRight size={14} />
                     </button>
-                    <small>Motor DCFR · rake calibrado · rangos supuestos</small>
-                  </section>
-                  <section className="panel">
-                    <SectionTitle title="Tu perfil de juego" />
-                    <div className="profile-stat">
-                      <span>VPIP</span>
-                      <b>{fmt(stats.vpip)}%</b>
-                    </div>
-                    <div className="meter">
-                      <i style={{ width: stats.vpip + "%" }} />
-                    </div>
-                    <div className="profile-stat">
-                      <span>PFR</span>
-                      <b>{fmt(stats.pfr)}%</b>
-                    </div>
-                    <div className="meter mint">
-                      <i style={{ width: stats.pfr + "%" }} />
-                    </div>
-                    <p className="small-muted">
-                      Voluntariamente en el bote / raise preflop. Denominador:{" "}
-                      {fmt(stats.n, 0)} manos.
-                    </p>
-                    <hr />
-                    <div className="profile-stat">
-                      <span>Contabilidad cuadrada</span>
-                      <b className="positive">
-                        {stats.n - stats.invalid}/{stats.n}
-                      </b>
-                    </div>
-                    <div className="profile-stat">
-                      <span>Decisiones históricas resueltas</span>
-                      <b>0</b>
-                    </div>
-                    <p className="small-muted">
-                      El laboratorio no asigna rangos automáticamente a tu
-                      historial.
-                    </p>
-                  </section>
-                  <div className="quiet-card">
-                    <BookOpen size={20} />
-                    <div>
-                      <b>El EV no es el resultado</b>
-                      <p>Una buena decisión puede perder una mano.</p>
-                      <button
-                        className="text-button"
-                        onClick={() => {
-                          setMore("Academia");
-                          setLesson(1);
-                          navigate("Más");
-                        }}
-                      >
-                        Aprender el concepto <ArrowRight size={13} />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </>
+                  }
+                />
+                {reviewSeeds.length ? (
+                  reviewSeeds.map((h) => <HandRow key={h.id} h={h} />)
+                ) : (
+                  <p className="small-muted">Sin manos heads-up postflop con estos filtros.</p>
+                )}
+                <p className="small-muted">Manos recientes con una decisión heads-up postflop estudiable. El resultado no mide un error GTO.</p>
+              </section>
+              <Chart hands={filtered} unit={unit} setUnit={setUnit} />
+            </div>
           )}
-          {page === "Preflop" && <PreflopLab focus={preflopFocus} onSolver={({range,role,note})=>{setStudySeed({input:{board:'Ks 3s 9d',oop:role==='OOP'?range:'KK,QQ,99,AKs,AJs,ATs',ip:role==='IP'?range:'KQs,KJs,QJs,JJ,TT',pot:6.5,stack:100,betSizes:'33%',raiseSizes:'2.5x',rakeRate:.1,rakeCap:25,unit:10,bonus:0,roundRake:true,addedLines:[],locked:[]},note,created:Date.now()});navigate('Estudio')}}/>}
+          {page === "Preflop" && <PreflopLab focus={preflopFocus} onSolver={({range,role,note})=>{setStudySeed({input:{board:'Ks 3s 9d',oop:role==='OOP'?range:'KK,QQ,99,AKs,AJs,ATs',ip:role==='IP'?range:'KQs,KJs,QJs,JJ,TT',pot:6.5,stack:100,...MENU_DEFAULT,rakeRate:.1,rakeCap:25,unit:10,bonus:0,roundRake:true,addedLines:[],locked:[]},note,created:Date.now()});navigate('Estudio')}}/>}
           {page === "Estudio" && (
             <ProLab
               seed={studySeed}
@@ -1383,6 +1303,17 @@ function App() {
                 </div>
                 <Badge tone="green">{attempts.length} decisiones entrenadas</Badge>
               </div>
+              {(drill?.v === 2 || preflopDrill) && !pickerOpen && (
+                <div className="practice-compact">
+                  <button className="primary" onClick={practiceNext}>
+                    Siguiente ejercicio <ArrowRight size={16} />
+                  </button>
+                  <button className="secondary" onClick={() => setPickerOpen(true)}>
+                    Cambiar tipo
+                  </button>
+                </div>
+              )}
+              {(!(drill?.v === 2 || preflopDrill) || pickerOpen) && (
               <section className="panel practice-pick">
                 <div className="section-title">
                   <h2>Elige qué entrenar</h2>
@@ -1484,9 +1415,10 @@ function App() {
                   </div>
                 )}
               </section>
+              )}
               {preflopDrill ? (
                 <section className="panel trainer preflop-practice" aria-label="Ejercicio preflop">
-                  <SpotStudio spot={preflopDrill.spot} index={practiceView ?? preflopDrill.spot.decisionIndex} onIndex={(i) => setPracticeView(i)}>
+                  <SpotStudio decisionFirst spot={preflopDrill.spot} index={practiceView ?? preflopDrill.spot.decisionIndex} onIndex={(i) => setPracticeView(i)}>
                     <section className="sp-panel">
                       <span className="sp-source sp-source-preflop-chart">
                         <i aria-hidden="true" />
@@ -1534,7 +1466,7 @@ function App() {
                   return (
                     <section className="panel trainer" aria-label="Ejercicio postflop">
                       {drill.origin && <p className="small-muted">{drill.origin}</p>}
-                      <SpotStudio spot={drill.spot} index={practiceView ?? drill.spot.decisionIndex} onIndex={(i) => setPracticeView(Math.min(i, drill.spot.decisionIndex))}>
+                      <SpotStudio decisionFirst spot={drill.spot} index={practiceView ?? drill.spot.decisionIndex} onIndex={(i) => setPracticeView(Math.min(i, drill.spot.decisionIndex))}>
                         <section className="sp-panel sp-decision">
                           <h3>Tu decisión con {drill.combo.combo}</h3>
                           {!atDecision && <p>Estás revisando un paso anterior. Pulsa «Volver a la decisión» para responder.</p>}
@@ -1960,10 +1892,11 @@ function App() {
         </main>
       </div>
       <nav className="bottom-nav" aria-label="Navegación principal">
-        {nav.map(({ name, label, icon: Icon }) => (
+        {nav.filter((x) => x.name !== "Más").map(({ name, label, icon: Icon }) => (
           <button
             key={name}
             className={page === name ? "active" : ""}
+            aria-current={page === name ? "page" : undefined}
             onClick={() => navigate(name)}
           >
             <Icon size={21} />

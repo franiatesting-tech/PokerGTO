@@ -4,7 +4,29 @@
 import init, { Engine, estimate } from "./engine/pokerlab_engine.js";
 import wasmBase64 from "./engine/wasm-data";
 import { solvePlans, isMemoryError } from "./solve-plan.js";
-import { matchAction } from "./spot/from-solver.ts";
+import { menuLabel, translateAction } from "./spot/menu.ts";
+
+// Recorre una línea histórica desde la raíz (inicio de la calle) traduciendo
+// cada tamaño al menú disponible. Devuelve nodos y el mapeo aplicado.
+function walkLine(g: any, line: any[]) {
+  let path: number[] = [];
+  let node = JSON.parse(g.node("[]"));
+  const nodes = [node];
+  const mapping: any[] = [];
+  const sb: [number, number] = [0, 0];
+  for (const [k, step] of line.entries()) {
+    const t = translateAction(node, step, [sb[0], sb[1]]);
+    if (t.index < 0) return { ok: false, nodes, mapping, failedAt: k, path };
+    const a = node.actions[t.index];
+    mapping.push({ step: k, player: step.player, kind: step.kind, amount: step.amount, fromFrac: t.fromFrac, toFrac: t.toFrac, toLabel: t.toLabel, exact: t.exact });
+    if (a.kind === "call") sb[node.player] = sb[node.player ^ 1];
+    else if (["bet", "raise", "allin"].includes(a.kind)) sb[node.player] = a.amount;
+    path = [...path, t.index];
+    node = JSON.parse(g.node(JSON.stringify(path)));
+    nodes.push(node);
+  }
+  return { ok: true, nodes, mapping, path, sb };
+}
 
 let engine: any = null,
   runId = "",
@@ -12,7 +34,7 @@ let engine: any = null,
 const wasmReady = init({
   module_or_path: Uint8Array.from(atob(wasmBase64), (c) => c.charCodeAt(0)),
 });
-const ENGINE_ID = "b-inary/DCFR+PokerLab-2.1.0";
+const ENGINE_ID = "b-inary/DCFR+PokerLab-2.2.0";
 self.onmessage = async (e) => {
   const d = e.data;
   try {
@@ -53,23 +75,19 @@ self.onmessage = async (e) => {
             if (m.nashConv / 2 <= (d.tolerance / 100) * v.input.pot) break;
           }
           g.finish();
-          let path: number[] = [];
-          let node = JSON.parse(g.node("[]"));
-          for (const step of d.line) {
-            const idx = matchAction(node, step, v.input.unit);
-            if (idx < 0) throw Error("La línea histórica no existe en esta variante.");
-            path = [...path, idx];
-            node = JSON.parse(g.node(JSON.stringify(path)));
-          }
+          const walk = walkLine(g, d.line);
+          if (!walk.ok) throw Error("La línea histórica no se puede representar en el menú de esta variante.");
+          const node = walk.nodes[walk.nodes.length - 1];
           const key = (c: string[]) => c.slice().sort().join("");
           const combo = node.combos.find((c: any) => key(c.cards) === d.heroKey);
           if (!combo) throw Error("Tu combo no llega a este nodo en la variante.");
-          const hist = matchAction(node, d.decisionStep, v.input.unit);
+          const hist = translateAction(node, d.decisionStep, walk.sb as [number, number]).index;
           if (hist < 0) throw Error("La acción tomada no existe en el árbol de la variante.");
           const best = combo.ev.indexOf(Math.max(...combo.ev));
           const tol = Math.max(0.01, m.nashConv);
           const gap = combo.ev[best] - combo.ev[hist];
-          Object.assign(row, { bestLabel: node.actions[best].label, histLabel: node.actions[hist].label, gap, tolerance: tol, verdict: hist === best ? "best" : gap <= tol ? "indifferent" : "worse", nashConvPct: (m.nashConv / 2 / v.input.pot) * 100, iterations: m.iterations });
+          const lab = (i: number) => menuLabel(node.actions[i], node.pot, node.player, walk.sb as [number, number]);
+          Object.assign(row, { bestLabel: lab(best), histLabel: lab(hist), gap, tolerance: tol, verdict: hist === best ? "best" : gap <= tol ? "indifferent" : "worse", nashConvPct: (m.nashConv / 2 / v.input.pot) * 100, iterations: m.iterations });
         } catch (error: any) {
           row.error = String(error?.message || error);
         } finally {
@@ -87,22 +105,17 @@ self.onmessage = async (e) => {
         self.postMessage({ type: "node", node: JSON.parse(engine.node(JSON.stringify(d.path))), runId });
         return;
       }
-      // Recorre la línea histórica: cada paso debe existir en el árbol resuelto.
-      let path: number[] = [];
-      const nodes: any[] = [];
-      let node = JSON.parse(engine.node("[]"));
-      nodes.push(node);
-      for (const [k, step] of d.line.entries()) {
-        const idx = matchAction(node, step, unit);
-        if (idx < 0) {
-          self.postMessage({ type: "line", runId, nodes, ok: false, failedAt: k, message: `El paso ${k + 1} de la línea histórica (${step.kind} ${step.amount || ""}) no existe en el árbol resuelto.` });
-          return;
-        }
-        path = [...path, idx];
-        node = JSON.parse(engine.node(JSON.stringify(path)));
-        nodes.push(node);
-      }
-      self.postMessage({ type: "line", runId, nodes, ok: true });
+      // Recorre la línea histórica traduciendo tamaños al menú disponible.
+      const walk = walkLine(engine, d.line);
+      self.postMessage({
+        type: "line",
+        runId,
+        nodes: walk.nodes,
+        mapping: walk.mapping,
+        ok: walk.ok,
+        failedAt: walk.failedAt,
+        message: walk.ok ? "" : `El paso ${(walk.failedAt ?? 0) + 1} de la línea histórica no tiene equivalente en el árbol resuelto.`,
+      });
       return;
     }
     if (engine) engine.free();

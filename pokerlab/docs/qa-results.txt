@@ -1,7 +1,19 @@
+[320] replayer muestra 'Ahora: tu decisión': true · proxy: true
+[320] cartas de board visibles en la decisión: 5
+[320] solve + ruta a la decisión en 0.3 s
+[320] sensibilidad: 0.3 s · La clasificación (dentro de la mejor o indiferente) se mantiene en 4/4 variantes. Sigue siendo condicional a rangos supu
+[320] explicación: true · EV bars: true · héroe: true
+[320] celdas con tabindex 0 en la matriz: 1
+[320] volver al solve: ok
+[320] volver al replayer en la decisión: true
+[320] manual flop: 'Secuencia anterior no especificada': true
+[320] preflop sin EV: true · combo de ejemplo: true
+[320] preflop: selección por teclado → KQs: Open raise · tight (micros)
+[320] errores de consola: 0 []
 [390] replayer muestra 'Ahora: tu decisión': true · proxy: true
 [390] cartas de board visibles en la decisión: 5
-[390] solve + ruta a la decisión en 0.3 s
-[390] sensibilidad: 0.3 s · La clasificación cambia o no pudo calcularse en 2/4 variantes: no es robusta y no se califica como error.
+[390] solve + ruta a la decisión en 0.4 s
+[390] sensibilidad: 0.3 s · La clasificación (dentro de la mejor o indiferente) se mantiene en 4/4 variantes. Sigue siendo condicional a rangos supu
 [390] explicación: true · EV bars: true · héroe: true
 [390] celdas con tabindex 0 en la matriz: 1
 [390] volver al solve: ok
@@ -10,22 +22,10 @@
 [390] preflop sin EV: true · combo de ejemplo: true
 [390] preflop: selección por teclado → KQs: Open raise · tight (micros)
 [390] errores de consola: 0 []
-[360] replayer muestra 'Ahora: tu decisión': true · proxy: true
-[360] cartas de board visibles en la decisión: 5
-[360] solve + ruta a la decisión en 0.2 s
-[360] sensibilidad: 0.2 s · La clasificación cambia o no pudo calcularse en 2/4 variantes: no es robusta y no se califica como error.
-[360] explicación: true · EV bars: true · héroe: true
-[360] celdas con tabindex 0 en la matriz: 1
-[360] volver al solve: ok
-[360] volver al replayer en la decisión: true
-[360] manual flop: 'Secuencia anterior no especificada': true
-[360] preflop sin EV: true · combo de ejemplo: true
-[360] preflop: selección por teclado → KQs: Open raise · tight (micros)
-[360] errores de consola: 0 []
 [430] replayer muestra 'Ahora: tu decisión': true · proxy: true
 [430] cartas de board visibles en la decisión: 5
 [430] solve + ruta a la decisión en 0.3 s
-[430] sensibilidad: 0.2 s · La clasificación cambia o no pudo calcularse en 2/4 variantes: no es robusta y no se califica como error.
+[430] sensibilidad: 0.3 s · La clasificación (dentro de la mejor o indiferente) se mantiene en 4/4 variantes. Sigue siendo condicional a rangos supu
 [430] explicación: true · EV bars: true · héroe: true
 [430] celdas con tabindex 0 en la matriz: 1
 [430] volver al solve: ok
@@ -37,7 +37,7 @@
 [1280] replayer muestra 'Ahora: tu decisión': true · proxy: true
 [1280] cartas de board visibles en la decisión: 5
 [1280] solve + ruta a la decisión en 0.3 s
-[1280] sensibilidad: 0.3 s · La clasificación cambia o no pudo calcularse en 2/4 variantes: no es robusta y no se califica como error.
+[1280] sensibilidad: 0.4 s · La clasificación (dentro de la mejor o indiferente) se mantiene en 4/4 variantes. Sigue siendo condicional a rangos supu
 [1280] explicación: true · EV bars: true · héroe: true
 [1280] celdas con tabindex 0 en la matriz: 1
 [1280] volver al solve: ok

@@ -5,6 +5,7 @@
 import { boardStreet, SPOT_SCHEMA, type ActionEvent, type Seat, type StudySpot, type TimelineEvent } from "./model.ts";
 import { handClassOf, parseCards } from "./cards.ts";
 import type { SolverScenario } from "./scenario.ts";
+import { menuLabel } from "./menu.ts";
 
 export interface EngineAction {
   label: string;
@@ -190,7 +191,9 @@ export function spotFromRun(
       }
     }
     const stackBefore = r6(startStacks[actor] - invested[actor]);
+    const sbPair: [number, number] = [streetBets[oopId] || 0, streetBets[ipId] || 0];
     const ev: ActionEvent = {
+      label: menuLabel(a, parent.pot, player, sbPair),
       kind: "action",
       i,
       street: boardStreet(board.length),

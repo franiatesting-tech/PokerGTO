@@ -15,6 +15,7 @@ import { explainCombo, treeSimplified } from "./spot/explain.ts";
 import { blockerEffect } from "./spot/hands.ts";
 import { weightedCombo } from "./practice-utils.js";
 import { robustness, sensitivityVariants } from "./spot/sensitivity.ts";
+import { ALL_SIZES, MENU_DEFAULT, MENU_SIZES, engineToSizes, labelNode, sizesToEngine, streetBetsAlong, translateAction, type SizeId } from "./spot/menu.ts";
 
 const fmt = (n: number, d = 2) =>
   Number.isFinite(n) ? new Intl.NumberFormat("es-ES", { minimumFractionDigits: d, maximumFractionDigits: d }).format(Math.abs(n) < 0.5 * 10 ** -d ? 0 : n) : "—";
@@ -26,8 +27,7 @@ const defaults = {
   ip: "KQs,KJs,QJs,JJ,TT",
   pot: 20,
   stack: 80,
-  betSizes: "33%, 75%, a",
-  raiseSizes: "2.5x",
+  ...MENU_DEFAULT,
   rakeRate: 0.1,
   rakeCap: 25,
   unit: 10,
@@ -214,6 +214,7 @@ export function ProLab({ onPractice, seed, openRequest, onOpenHand }: any) {
         const last = list[list.length - 1];
         const r = { ...current.current, nodes };
         if (d.type === "line") {
+          r.lineMapping = d.mapping || [];
           r.decisionPath = d.ok ? last.path : null;
           setDecisionPath(r.decisionPath);
           if (!d.ok) setError(d.message + " Se muestra el último nodo alcanzado.");
@@ -266,7 +267,9 @@ export function ProLab({ onPractice, seed, openRequest, onOpenHand }: any) {
     worker.current.postMessage({ type: "explore", path, runId: run.runId });
   }
 
-  const actions = node?.actions || [],
+  // Acciones etiquetadas con el menú (No ir, Pasar, Igualar, 1/3, 2/3, Bote, Overbet, All-in).
+  const nodeL = useMemo(() => (run && node ? labelNode(run.nodes, node) : node), [run, node]);
+  const actions = nodeL?.actions || [],
     rows: any[] = node?.combos || [];
   const total = rows.reduce((a, c) => a + c.reach, 0);
   const pct = run ? (run.metrics.nashConv / 2 / run.input.pot) * 100 : 0;
@@ -276,7 +279,7 @@ export function ProLab({ onPractice, seed, openRequest, onOpenHand }: any) {
   const nodeRole = node?.player === 0 ? "OOP" : node?.player === 1 ? "IP" : null;
   const atDecision = !!(decisionPath && node && JSON.stringify(node.path) === JSON.stringify(decisionPath));
   const historicalIndex =
-    atDecision && origin?.scenario?.decisionStep ? matchAction(node, origin.scenario.decisionStep, run.input.unit) : -1;
+    atDecision && origin?.scenario?.decisionStep ? translateAction(node, origin.scenario.decisionStep, streetBetsAlong(run.nodes, node.path)).index : -1;
   // Spot mostrado: con solución → ruta semántica; sin solución → contexto real o spot manual.
   const spot: StudySpot | null = useMemo(() => {
     if (run && node) {
@@ -312,7 +315,8 @@ export function ProLab({ onPractice, seed, openRequest, onOpenHand }: any) {
       const cs = parent.combos || [];
       const w = cs.reduce((a: number, c: any) => a + c.reach, 0);
       const f = w ? cs.reduce((a: number, c: any) => a + c.reach * c.strategy[node.path[k]], 0) / w : 0;
-      out.push({ label: `${parent.player === 0 ? "OOP" : "IP"} ${parent.actions[node.path[k]].label}`, freq: f });
+      const pl = labelNode(run.nodes, parent);
+      out.push({ label: `${parent.player === 0 ? "OOP" : "IP"} ${pl.actions[node.path[k]].label}`, freq: f });
     }
     return out;
   }, [run, node]);
@@ -321,7 +325,7 @@ export function ProLab({ onPractice, seed, openRequest, onOpenHand }: any) {
     const own = heroRole && heroRole === nodeRole && origin.scenario.heroCombo && comboKey(origin.scenario.heroCombo) === ckey;
     return explainCombo({
       run,
-      node,
+      node: nodeL,
       combo: selectedCombo,
       chosen: own && historicalIndex >= 0 ? historicalIndex : null,
       chosenLabel: "la acción tomada en la mano",
@@ -347,12 +351,13 @@ export function ProLab({ onPractice, seed, openRequest, onOpenHand }: any) {
     const n = run.nodes[JSON.stringify(decisionPath)];
     const c = n?.combos?.find((x: any) => comboKey(x.cards) === comboKey(origin.scenario.heroCombo));
     if (!c) return null;
-    const hist = matchAction(n, origin.scenario.decisionStep, run.input.unit);
+    const hist = translateAction(n, origin.scenario.decisionStep, streetBetsAlong(run.nodes, decisionPath)).index;
     if (hist < 0) return null;
     const best = c.ev.indexOf(Math.max(...c.ev));
     const tol = Math.max(0.01, run.metrics.nashConv);
     const gap = c.ev[best] - c.ev[hist];
-    return { id: "base", label: "Escenario base", change: "—", bestLabel: n.actions[best].label, histLabel: n.actions[hist].label, gap, tolerance: tol, verdict: hist === best ? "best" : gap <= tol ? "indifferent" : "worse", simplified: treeSimplified(run) };
+    const nl = labelNode(run.nodes, n);
+    return { id: "base", label: "Escenario base", change: "—", bestLabel: nl.actions[best].label, histLabel: nl.actions[hist].label, gap, tolerance: tol, verdict: hist === best ? "best" : gap <= tol ? "indifferent" : "worse", simplified: treeSimplified(run) };
   }, [run, decisionPath, origin]);
   const runSensitivity = () => {
     if (!run || !baseRow) return;
@@ -457,8 +462,25 @@ export function ProLab({ onPractice, seed, openRequest, onOpenHand }: any) {
           </span>
         </div>
       )}
+      {run && node && (
+        <nav className="section-nav" aria-label="Secciones del solve">
+          {[
+            ["sec-mesa", "Mesa"],
+            ["sec-decision", "Decisión"],
+            ["sec-rango", "Rango"],
+            ["sec-porque", "Por qué"],
+            ["sec-historia", "Historia"],
+            ...(origin?.scenario ? [["sec-supuestos", "Supuestos"]] : []),
+          ].map(([id, label]) => (
+            <a key={id} href={"#" + id} onClick={(e) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>
+              {label}
+            </a>
+          ))}
+        </nav>
+      )}
       {spot && (
         <SpotStudio
+          decisionFirst
           spot={spot}
           index={spotIndex}
           onIndex={onSpotIndex}
@@ -544,7 +566,7 @@ export function ProLab({ onPractice, seed, openRequest, onOpenHand }: any) {
         </SpotStudio>
       )}
       {origin?.scenario && (
-        <section className="sp-panel" aria-label="Supuestos del escenario">
+        <section className="sp-panel" aria-label="Supuestos del escenario" id="sec-supuestos">
           <h3>Supuestos y diferencias con la mano real</h3>
           <p>
             Este solve es una <b>hipótesis condicionada</b>, no el análisis GTO de tu mano: los rangos de llegada no se reconstruyen y las calles anteriores no entran en el árbol.
@@ -594,6 +616,14 @@ export function ProLab({ onPractice, seed, openRequest, onOpenHand }: any) {
               {sens?.running && <p>Calculando variante {sens.rows.length + 1} de {sens.variants}…</p>}
               {sens && !sens.running && sens.rows.length > 0 && <p><b>{robustness(sens.rows, baseRow).text}</b></p>}
             </div>
+          )}
+          {run?.lineMapping?.length > 0 && (
+            <p className="small-muted">
+              Traducción de la línea al árbol resuelto:{" "}
+              {run.lineMapping
+                .map((m: any) => `${m.player} ${m.kind}${m.fromFrac != null ? ` ${fmt(m.amount, 2)} bb (${fmt(m.fromFrac * 100, 0)} %)` : ""} → ${m.toLabel}${m.exact ? "" : " (aprox.)"}`)
+                .join(" · ")}
+            </p>
           )}
           {!baseRow && run && decisionPath && origin?.scenario && (
             <p className="small-muted">
@@ -686,15 +716,21 @@ export function ProLab({ onPractice, seed, openRequest, onOpenHand }: any) {
               ))}
             </div>
             <RangeWorkbench board={input.board} oop={input.oop} ip={input.ip} onChange={(role: string, value: string) => setInput({ ...input, [role === "OOP" ? "oop" : "ip"]: value })} />
-            <label className="field">
-              Tamaños de apuesta
-              <input value={input.betSizes} onChange={(e) => setInput({ ...input, betSizes: e.target.value })} />
-            </label>
-            <label className="field">
-              Tamaños de raise
-              <input value={input.raiseSizes} onChange={(e) => setInput({ ...input, raiseSizes: e.target.value })} />
-            </label>
-            <p className="small-muted">33%, 75%, a = all-in. 2.5x = raise ×2,5. Rangos: QQ+, AJs+, KQs, AsKh:0.5.{input.addedLines?.length ? ` Líneas históricas añadidas: ${input.addedLines.map((l: string[]) => l.join(" ")).join(" · ")}.` : ""}</p>
+            <SizeMenu
+              label="Apostar"
+              value={engineToSizes(input.betSizes)}
+              onChange={(ids) => setInput({ ...input, betSizes: sizesToEngine(ids), addedLines: [] })}
+              min={1}
+              kind="bet"
+            />
+            <SizeMenu
+              label="Subir (raise)"
+              value={engineToSizes(input.raiseSizes)}
+              onChange={(ids) => setInput({ ...input, raiseSizes: sizesToEngine(ids), addedLines: [] })}
+              min={0}
+              kind="raise"
+            />
+            <p className="small-muted">Menú fijo: no ir, pasar, igualar, 1/3, 2/3, bote, overbet 120 % y all-in. Desactiva opciones para aligerar el árbol; nunca se añaden otros tamaños. Rangos: QQ+, AJs+, KQs, AsKh:0.5.</p>
             <button className="text-button" onClick={() => setShowAdvanced(!showAdvanced)}>
               {showAdvanced ? "Ocultar" : "Mostrar"} precisión y rake
             </button>
@@ -810,7 +846,7 @@ export function ProLab({ onPractice, seed, openRequest, onOpenHand }: any) {
             </div>
           )}
           {run && node ? (
-            <section className="panel">
+            <section className="panel" id="sec-rango">
               <div className="solution-top">
                 <div>
                   <span className={"badge " + (pct <= run.tolerance ? "green" : "amber")}>{pct <= run.tolerance ? "Objetivo medido alcanzado" : "Revisar convergencia"}</span>
@@ -917,7 +953,7 @@ export function ProLab({ onPractice, seed, openRequest, onOpenHand }: any) {
                     </div>
                   )}
                   <div className="sp-row-actions">
-                    <button className="primary" onClick={() => onPractice({ run, node, combo: selectedCombo || weightedCombo(node), spot })}>
+                    <button className="primary" onClick={() => onPractice({ run, node: nodeL, combo: selectedCombo || weightedCombo(node), spot })}>
                       <Target size={16} />
                       {selectedCombo ? `Practicar ${selectedCombo.combo} en este nodo` : "Practicar este nodo (combo por reach)"}
                     </button>
@@ -957,8 +993,12 @@ export function ProLab({ onPractice, seed, openRequest, onOpenHand }: any) {
               <p>Revisa el presupuesto de memoria y pulsa «Calcular estrategia». Después podrás recorrer el árbol, elegir una mano y practicar ese nodo.</p>
             </section>
           )}
-          {explanation && <ExplanationCard e={explanation} />}
-          {run && node?.actions && rows.length > 0 && <CompositionChart node={node} />}
+          {explanation && (
+            <div id="sec-porque">
+              <ExplanationCard e={explanation} />
+            </div>
+          )}
+          {run && node?.actions && rows.length > 0 && <CompositionChart node={nodeL} />}
           {run && node?.actions && <EquityDistribution node={node} />}
           {saved.length > 0 && (
             <section className="panel saved-solutions">
@@ -995,3 +1035,29 @@ export function ProLab({ onPractice, seed, openRequest, onOpenHand }: any) {
   );
 }
 export { snapshotAt };
+
+/** Selector del menú de tamaños: solo opciones del menú, activables. */
+function SizeMenu({ label, value, onChange, min, kind }: { label: string; value: SizeId[]; onChange: (ids: SizeId[]) => void; min: number; kind: "bet" | "raise" }) {
+  return (
+    <fieldset className="size-menu">
+      <legend>{label}</legend>
+      <div role="group" aria-label={label}>
+        {MENU_SIZES.map((m) => {
+          const on = value.includes(m.id);
+          return (
+            <button
+              key={m.id}
+              type="button"
+              className={on ? "on" : ""}
+              aria-pressed={on}
+              disabled={on && value.length <= min}
+              onClick={() => onChange(on ? value.filter((x) => x !== m.id) : ALL_SIZES.filter((x) => x === m.id || value.includes(x)))}
+            >
+              {kind === "bet" ? m.bet : m.raise}
+            </button>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}

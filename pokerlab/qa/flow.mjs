@@ -15,7 +15,7 @@ page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
 page.on("pageerror", (e) => errors.push(String(e)));
 const log = (...a) => console.log(`[${W}]`, ...a);
 await page.goto(BASE);
-await page.waitForFunction(() => document.body.innerText.includes("manos para conocer"), null, { timeout: 30000 });
+await page.waitForFunction(() => !!document.querySelector(".home .hand-row") || document.body.innerText.includes("Importa tus manos"), null, { timeout: 30000 });
 const hscroll = async (label) => {
   const o = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   if (o > 1) log("OVERFLOW", label, o);
@@ -93,6 +93,7 @@ log("manual flop: 'Secuencia anterior no especificada':", t4.includes("Secuencia
 await page.screenshot({ path: out("09-manual-flop"), fullPage: false });
 // Preflop sin EV.
 await page.getByRole("button", { name: "Práctica", exact: true }).last().click();
+if (await page.getByRole("button", { name: "Cambiar tipo" }).count()) await page.getByRole("button", { name: "Cambiar tipo" }).click();
 await page.getByRole("button", { name: "Preflop · tabla" }).click();
 await page.getByRole("button", { name: "Aleatorio" }).click();
 await page.getByRole("button", { name: /Generar ejercicio/ }).click();

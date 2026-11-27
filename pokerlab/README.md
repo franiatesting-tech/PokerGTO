@@ -28,6 +28,8 @@ Los datos de ejemplo iniciales proceden del historial del usuario y están anoni
 
 Estado, evidencia y límites: [`docs/ESTADO_Y_TRASPASO.md`](docs/ESTADO_Y_TRASPASO.md). Wireframes: [`docs/WIREFRAMES.md`](docs/WIREFRAMES.md). Compresión: [`docs/ENGINE_COMPRESSION.md`](docs/ENGINE_COMPRESSION.md).
 
+**Menú de decisiones**: no ir, pasar, igualar, 1/3, 2/3, bote, overbet 120 % y all-in (apuestas y raises); los tamaños históricos se traducen al menú. **Móvil**: `node scripts/build-mobile-artifact.mjs <salida.html>` genera una página única sin historial para probar en el teléfono.
+
 Comandos: `npm ci && npm test && npm run build`; motor: `./scripts/build-engine.sh`; QA: `npx vite preview --port 4173` y `node qa/flow.mjs` (con `W=360|390|430|1280`).
 
 ## Revisión del 27 de noviembre de 2026

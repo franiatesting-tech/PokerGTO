@@ -13,3 +13,10 @@ test("key text tokens meet AA on the app background", () => {
     assert.ok(contrast(fg, panel) >= 4.5, fg);
   }
 });
+
+test("new Midnight theme text and primary button meet AA", () => {
+  assert.ok(contrast("#e8eef5", "#131a24") >= 4.5);
+  assert.ok(contrast("#9fb0c3", "#131a24") >= 4.5);
+  assert.ok(contrast("#9fb0c3", "#070a0f") >= 4.5);
+  assert.ok(contrast("#062b16", "#4ade80") >= 4.5);
+});

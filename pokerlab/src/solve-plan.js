@@ -1,32 +1,30 @@
-// Planes de cálculo cuando el árbol no cabe en memoria. Orden:
-// 1) árbol solicitado; 2) mismo árbol con almacenamiento comprimido (16 bits,
-// conserva tamaños; ver docs/ENGINE_COMPRESSION.md); 3) árboles con menos
-// tamaños opcionales (cambian el juego y sus EV: la UI lo declara).
-// Nunca se tocan board, rangos, bote, stack, rake ni líneas añadidas.
-const split = (s) =>
-  String(s || "")
-    .split(",")
-    .map((x) => x.trim())
-    .filter(Boolean);
+// Planes de cálculo dentro del MENÚ de PokerLab (src/spot/menu.ts). Orden:
+// subconjunto más rico del menú que el usuario haya activado → su versión con
+// almacenamiento comprimido (mismo árbol) → subconjuntos más simples.
+// Nunca se añaden tamaños fuera del menú ni se tocan board, rangos, bote,
+// stack, rake o bonus.
+import { MENU_PLANS, engineToSizes, sizesToEngine } from "./spot/menu.ts";
+
 export function solvePlans(input, autoSimplify = true, allowCompression = true) {
+  const wantBets = engineToSizes(input.betSizes);
+  const wantRaises = engineToSizes(input.raiseSizes);
   const plans = [];
-  const push = (inp, reason) => {
-    if (plans.some((p) => p.input.betSizes === inp.betSizes && p.input.raiseSizes === inp.raiseSizes && !!p.input.compress === !!inp.compress)) return;
-    plans.push({ input: inp, reason });
-    if (allowCompression && !inp.compress)
-      plans.push({ input: { ...inp, compress: true }, reason: reason + " (comprimido)" });
+  const push = (betSizes, raiseSizes, reason) => {
+    if (!betSizes) return;
+    for (const compress of allowCompression ? [false, true] : [false]) {
+      if (plans.some((p) => p.input.betSizes === betSizes && p.input.raiseSizes === raiseSizes && !!p.input.compress === compress)) continue;
+      plans.push({ input: { ...input, betSizes, raiseSizes, compress }, reason: reason + (compress ? " (comprimido)" : "") });
+    }
   };
-  push({ ...input, compress: false }, "Árbol solicitado");
+  push(sizesToEngine(wantBets), sizesToEngine(wantRaises), "Árbol solicitado");
   if (!autoSimplify) return plans;
-  const bets = split(input.betSizes),
-    raises = split(input.raiseSizes);
-  const base = bets.find((x) => x.toLowerCase() !== "a") || bets[0];
-  if (!base) return plans;
-  if (bets.length > 2) push({ ...input, compress: false, betSizes: [base, "a"].join(", ") }, "Una apuesta y all-in");
-  if (bets.length > 1 || raises.length > 1)
-    push({ ...input, compress: false, betSizes: base, raiseSizes: raises.slice(0, 1).join(", ") }, "Una apuesta y un raise");
-  if (raises.length) push({ ...input, compress: false, betSizes: base, raiseSizes: "" }, "Una apuesta, sin raises opcionales");
+  for (const p of MENU_PLANS) {
+    const bets = p.bets.filter((s) => wantBets.includes(s));
+    const raises = p.raises.filter((s) => wantRaises.includes(s));
+    if (!bets.length) continue;
+    push(sizesToEngine(bets), sizesToEngine(raises), p.reason);
+  }
   return plans;
 }
 export const isMemoryError = (e) =>
-  /El árbol requiere [\d.,]+ MB\. Límite [\d.,]+ MB/.test(String(e));
+  /El árbol requiere [\d.,]+ MB\. Límite [\d.,]+ MB|Too many nodes/.test(String(e));

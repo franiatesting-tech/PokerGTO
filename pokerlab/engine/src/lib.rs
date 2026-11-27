@@ -101,8 +101,9 @@ fn prepare(input: &Input) -> Result<(PostFlopGame, Vec<String>), String> {
         return Err("Parámetros fuera de límites".into());
     }
     let size = BetSizeOptions::try_from((input.bet_sizes.as_str(), input.raise_sizes.as_str()))?;
-    if size.bet.len() > 4 || size.raise.len() > 2 {
-        return Err("Máximo 4 tamaños de bet y 2 de raise".into());
+    // Menú de PokerLab: 1/3, 2/3, bote, overbet 120 % y all-in (apuesta y raise).
+    if size.bet.len() > 5 || size.raise.len() > 5 {
+        return Err("Máximo 5 tamaños de apuesta y 5 de raise (menú de PokerLab)".into());
     }
     let config = CardConfig {
         range: [input.oop.parse()?, input.ip.parse()?],
