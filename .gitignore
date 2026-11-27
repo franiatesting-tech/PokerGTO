@@ -2,3 +2,7 @@
 /PokerLab_GTO.html
 /handoff/
 *.zip
+# Paquetes de datos privados del usuario y guía local del ZIP de traspaso.
+/datos-privados/
+*.json.gz
+/LEEME_CODEX.md
