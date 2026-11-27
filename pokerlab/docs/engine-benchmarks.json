@@ -1,9 +1,16 @@
 {
-  "date": "2026-11-27T16:38:33.058Z",
+  "date": "2026-11-27T16:48:19.990Z",
   "wasmSha256": "4df0c61f22ea5865565586cf5d894dc2b2e0150b9af0cb7cbe6cd76f1c879dda",
   "estimates": [
     {
       "plan": "Árbol solicitado",
+      "betSizes": "33%, 75%, a",
+      "raiseSizes": "2.5x",
+      "uncompressedMB": 1776.3,
+      "compressedMB": 1092.7
+    },
+    {
+      "plan": "Árbol solicitado (comprimido)",
       "betSizes": "33%, 75%, a",
       "raiseSizes": "2.5x",
       "uncompressedMB": 1776.3,
@@ -17,7 +24,21 @@
       "compressedMB": 353.1
     },
     {
+      "plan": "Una apuesta y all-in (comprimido)",
+      "betSizes": "33%, a",
+      "raiseSizes": "2.5x",
+      "uncompressedMB": 573.1,
+      "compressedMB": 353.1
+    },
+    {
       "plan": "Una apuesta y un raise",
+      "betSizes": "33%",
+      "raiseSizes": "2.5x",
+      "uncompressedMB": 463.1,
+      "compressedMB": 285.2
+    },
+    {
+      "plan": "Una apuesta y un raise (comprimido)",
       "betSizes": "33%",
       "raiseSizes": "2.5x",
       "uncompressedMB": 463.1,
@@ -29,6 +50,13 @@
       "raiseSizes": "",
       "uncompressedMB": 25.1,
       "compressedMB": 15.6
+    },
+    {
+      "plan": "Una apuesta, sin raises opcionales (comprimido)",
+      "betSizes": "33%",
+      "raiseSizes": "",
+      "uncompressedMB": 25.1,
+      "compressedMB": 15.6
     }
   ],
   "solves": [
@@ -36,12 +64,12 @@
       "case": "Flop Ks3s9d · una apuesta 33 % sin raise",
       "iterations": 200,
       "plain": {
-        "ms": 9530,
+        "ms": 9654,
         "memoryMB": 25.1,
         "nashConvHalfPctPot": 0.02356602523762446
       },
       "compressed": {
-        "ms": 13892,
+        "ms": 14275,
         "memoryMB": 15.6,
         "nashConvHalfPctPot": 0.02180319637633287
       },
@@ -52,18 +80,20 @@
       "rootCombos": 23,
       "opponentCombos": 22,
       "maxComboEvDiffBb": 0.022196197509765536,
+      "maxPlayedActionEvDiffBb": 0.0015434265136722303,
+      "maxMixedEvDiffBb": 0.0015434265136722303,
       "maxFrequencyDiff": 0.00010949373245239258
     },
     {
       "case": "Flop Ks3s9d · 33 % + all-in, raise 2.5x",
       "iterations": 200,
       "plain": {
-        "ms": 221731,
+        "ms": 219471,
         "memoryMB": 573.1,
         "nashConvHalfPctPot": 0.2368442857494721
       },
       "compressed": {
-        "ms": 310118,
+        "ms": 304513,
         "memoryMB": 353.1,
         "nashConvHalfPctPot": 0.22061421320988583
       },
@@ -75,18 +105,20 @@
       "rootCombos": 23,
       "opponentCombos": 22,
       "maxComboEvDiffBb": 0.15347442626953178,
+      "maxPlayedActionEvDiffBb": 0.0207672119140625,
+      "maxMixedEvDiffBb": 0.019981505845532155,
       "maxFrequencyDiff": 0.010077893733978271
     },
     {
       "case": "Turn Ks3s9d3c · 50 %/a, raise 2.5x",
       "iterations": 300,
       "plain": {
-        "ms": 1001,
+        "ms": 884,
         "memoryMB": 1.8,
         "nashConvHalfPctPot": 0.07264409879488605
       },
       "compressed": {
-        "ms": 1338,
+        "ms": 1387,
         "memoryMB": 1.1,
         "nashConvHalfPctPot": 0.03129414149693081
       },
@@ -98,6 +130,8 @@
       "rootCombos": 23,
       "opponentCombos": 22,
       "maxComboEvDiffBb": 0.40177001953125036,
+      "maxPlayedActionEvDiffBb": 0.042059326171875355,
+      "maxMixedEvDiffBb": 0.042059326171875355,
       "maxFrequencyDiff": 0.0007267594337463379
     }
   ]

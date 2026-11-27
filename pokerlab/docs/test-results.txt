@@ -1,19 +1,43 @@
-✔ 3319 real hands reconcile cents, counts, bb and all decisions (3.743119ms)
-✔ every pot layer and summary balances including bonus and uncalled amounts (2.106377ms)
-✔ all four named hands present, board grows without future leakage (0.511719ms)
-✔ raise-to is incremental; current wager and call correct; explicit return supported (1.938756ms)
-✔ hash anonymization removes player identity and preserves values (7.008269ms)
-✔ evaluator: wheel, full house, flush, straight flush and board tie (1.376169ms)
-✔ 1326 combinations, weighted ranges, blocker removal and no double count (2.086058ms)
-✔ solver validates unsupported rake, repeated board and large ranges (0.655275ms)
-✔ exact known winner river equilibrium has value half pot (23.204995ms)
-✔ real combo solve converges, valid strategy sums and reproducibility (233.838774ms)
-✔ best response never has knowledge of hidden opponent combo (8.095783ms)
-ℹ tests 11
-ℹ suites 0
-ℹ pass 11
-ℹ fail 0
-ℹ cancelled 0
-ℹ skipped 0
-ℹ todo 0
-ℹ duration_ms 719.591201
+ok 1 - opportunities carry numerator, denominator and Wilson interval
+ok 2 - coverage never reports validated decisions and splits multiway
+ok 3 - explanation is derived from numbers and classifies indifference with the measured tolerance
+ok 4 - spaced repetition: misses come back soon, hits climb boxes; concepts aggregate
+ok 5 - private history: coverage totals 5475 decisions with 0 validated
+ok 6 - sensitivity variants only perturb ranges or sizes; robustness needs unanimous, unsimplified verdicts
+ok 7 - off-path lines (actions almost absent from the equilibrium) force low confidence
+ok 8 - 3319 real hands reconcile cents, counts, bb and all decisions
+ok 9 - every pot layer and summary balances including bonus and uncalled amounts
+ok 10 - every hand: decision snapshots never contain future board cards
+ok 11 - raise-to is incremental; current wager and call correct; explicit return supported
+ok 12 - hash anonymization removes player identity and preserves values
+ok 13 - evaluator: wheel, full house, flush, straight flush and board tie
+ok 14 - 1326 combinations, weighted ranges, blocker removal and no double count
+ok 15 - solver validates unsupported rake, repeated board and large ranges
+ok 16 - exact known winner river equilibrium has value half pot
+ok 17 - real combo solve converges, valid strategy sums and reproducibility
+ok 18 - best response never has knowledge of hidden opponent combo
+ok 19 - action palette keeps white text at WCAG AA contrast (≥ 4.5:1)
+ok 20 - key text tokens meet AA on the app background
+ok 21 - preflop trainer uses a readable source cell and excludes uncertain annotations
+ok 22 - historical loss is a study theme and not inferred decision error
+ok 23 - historical opponent is matched before using a positional chart
+ok 24 - 46 workbook charts retain every class and its source coordinate
+ok 25 - sample transcriptions distinguish source categories and annotate overlaps
+ok 26 - legends never enter transferable hand classes
+ok 27 - 169 visual classes and exact weighted combo roundtrip
+ok 28 - editing one hand class preserves other exact combos and board blockers
+ok 29 - memory fallback preserves cards, ranges, pot, stack, rake and added lines
+ok 30 - compression and simplification can be disabled; memory error text is recognised
+ok 31 - synthetic hands: invariants hold and accounting squares
+ok 32 - replay snapshot shows hero cards, hides rival cards and future board
+ok 33 - coverage: preflop → reference, multiway → unsupported, HU postflop → proxy, never validated
+ok 34 - scenario from history keeps pot/stack, encodes the street line and lists assumptions
+ok 35 - preflop chart spot: concrete valid combo of the class, no EV, sequence derived not invented
+ok 36 - solver path maps to semantic actions/cards with pot and stacks
+ok 37 - hand classes and draws come from the cards
+ok 38 - blockers: holding the A of the flush suit removes nut flush combos
+ok 39 - private history: every hand validates, no future leakage, coverage counted honestly
+# tests 39
+# pass 39
+# fail 0
+# skipped 0

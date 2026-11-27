@@ -49,10 +49,11 @@
 | Comprobación | Resultado |
 |---|---|
 | `npm test` | 39/39 pruebas JS (modelo de spot, invariantes sobre 3.319 manos, ruta semántica, bloqueadores, explicaciones, cobertura, SRS, paleta, sensibilidad, planes de memoria, preflop, parser, solver didáctico). |
-| `cargo test --release` (engine) | 7/7: rake, bonus, equivalencia comprimido/normal, compresión larga finita, líneas añadidas, estimación. |
+| `cargo test --release` (engine) | 6/6: rake, bonus, equivalencia comprimido/normal, compresión larga finita, líneas añadidas, estimación. |
 | `npm run build` | Correcto (TypeScript + Vite + HTML autónomo). |
-| QA navegador | `qa/flow.mjs` a 360/390/430/1280 px: mano importada → decisión del turn sin river visible → solve real WASM (~2–3 s) → nodo de la decisión → sensibilidad (~11 s) → práctica → ver solución → replayer; flop manual sin historia inventada; preflop sin EV; teclado en matriz. 0 errores de consola, sin scroll horizontal. |
-| Benchmarks | `docs/engine-benchmarks.json` (Node + WASM real): ver `docs/ENGINE_COMPRESSION.md`. |
+| QA navegador | `qa/flow.mjs` a 360/390/430/1280 px: mano importada → decisión del turn sin river visible → solve real WASM (~2–3 s) → nodo de la decisión → sensibilidad (~11 s) → práctica → ver solución → replayer; flop manual sin historia inventada; preflop sin EV; teclado en matriz. 0 errores de consola, sin scroll horizontal. Salida en `docs/qa-results.txt`; capturas solo en el ZIP privado. |
+| Vendor | `cargo test --release --no-default-features --lib` en `vendor/postflop-solver`: 37 pasan, 4 ignoradas (tras la corrección de la codificación). |
+| Benchmarks | `docs/engine-benchmarks.json` (Node + WASM real). Compresión: −38 % de memoria, +40–55 % de tiempo, ΔEV ≤ 0,042 bb en acciones jugadas; flop de ejemplo 1.776 MB → 1.093 MB (sigue sin caber en 192 MB). Detalle en `docs/ENGINE_COMPRESSION.md`. |
 
 ## Límites que siguen vigentes
 1. **0 decisiones históricas con diagnóstico GTO validado.** Un «proxy» usa rangos supuestos y empieza en la calle de la decisión; la sensibilidad solo perturba tres ejes.

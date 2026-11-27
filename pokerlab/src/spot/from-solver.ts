@@ -143,7 +143,7 @@ export function spotFromRun(
     street: boardStreet(board0.length),
     boardVisible: board0,
     potAfter: input.pot,
-    text: "Inicio del árbol resuelto",
+    text: run.metrics?.iterations ? "Inicio del árbol resuelto" : "Inicio del árbol (aún sin calcular)",
   });
   let board = board0;
   let streetBets: Record<string, number> = { [oopId]: 0, [ipId]: 0 };
@@ -226,11 +226,13 @@ export function spotFromRun(
       s.revealedAt = 0;
     }
   }
-  const decision = node && !node.chance && !node.terminal ? events.length : null;
+  // Sin solución todavía: la primera decisión es de OOP en la raíz.
+  const preview = !node && path.length === 0;
+  const decision = (node && !node.chance && !node.terminal) || preview ? events.length : null;
   // El índice de decisión apunta a un evento futuro: añadimos un marcador
   // «pendiente» que no altera el estado y lleva las acciones legales del nodo.
-  if (decision !== null && node?.actions) {
-    const player = node.player as number;
+  if (decision !== null && (node?.actions || preview)) {
+    const player = preview ? 0 : (node!.player as number);
     const actor = idOf(player),
       opp = idOf(player ^ 1);
     const toCall = r6(Math.max(0, streetBets[opp] - streetBets[actor]));
@@ -249,9 +251,9 @@ export function spotFromRun(
       stackBefore: r6(startStacks[actor] - invested[actor]),
       stackAfter: null,
       allIn: false,
-      legalActions: node.actions.map((y) => y.kind),
+      legalActions: preview ? ["check", "bet"] : node!.actions!.map((y) => y.kind),
       isDecision: true,
-      derived: ["pending"],
+      derived: preview ? ["pending", "sin calcular"] : ["pending"],
     });
   }
   return {
