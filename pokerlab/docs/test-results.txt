@@ -1,0 +1,19 @@
+✔ 3319 real hands reconcile cents, counts, bb and all decisions (3.743119ms)
+✔ every pot layer and summary balances including bonus and uncalled amounts (2.106377ms)
+✔ all four named hands present, board grows without future leakage (0.511719ms)
+✔ raise-to is incremental; current wager and call correct; explicit return supported (1.938756ms)
+✔ hash anonymization removes player identity and preserves values (7.008269ms)
+✔ evaluator: wheel, full house, flush, straight flush and board tie (1.376169ms)
+✔ 1326 combinations, weighted ranges, blocker removal and no double count (2.086058ms)
+✔ solver validates unsupported rake, repeated board and large ranges (0.655275ms)
+✔ exact known winner river equilibrium has value half pot (23.204995ms)
+✔ real combo solve converges, valid strategy sums and reproducibility (233.838774ms)
+✔ best response never has knowledge of hidden opponent combo (8.095783ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 719.591201

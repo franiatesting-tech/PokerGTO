@@ -1,0 +1,4 @@
+# Build autónomo: incrusta el historial privado si existe. Nunca al repositorio público.
+/PokerLab_GTO.html
+/handoff/
+*.zip

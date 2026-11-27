@@ -1,0 +1,63 @@
+Winamax Poker - Cash - HandId: #synthetic-hu-1 - Holdem no limit (0.05€/0.10€) - 2026/11/25 00:21:39 UTC
+Table: 'Synthetic' 6-max (real money) Seat #4 is the button
+Seat 1: Alfa (10€)
+Seat 2: Bravo (10€)
+Seat 3: Charlie (10€)
+Seat 4: _Delo_ (10€)
+Seat 5: Eco (10€)
+Seat 6: Foxtrot (12€)
+*** ANTE/BLINDS ***
+Eco posts small blind 0.05€
+Foxtrot posts big blind 0.10€
+Dealt to _Delo_ [Ah Kd]
+*** PRE-FLOP ***
+Alfa folds
+Bravo folds
+Charlie folds
+_Delo_ raises 0.15€ to 0.25€
+Eco folds
+Foxtrot calls 0.15€
+*** FLOP *** [Ks 7h 2c]
+Foxtrot checks
+_Delo_ bets 0.20€
+Foxtrot calls 0.20€
+*** TURN *** [Ks 7h 2c][9s]
+Foxtrot checks
+_Delo_ bets 0.50€
+Foxtrot raises 1€ to 1.50€
+_Delo_ calls 1€
+*** RIVER *** [Ks 7h 2c 9s][3d]
+Foxtrot checks
+_Delo_ checks
+*** SHOW DOWN ***
+Foxtrot shows [9h 9d] (Three of a kind : 9)
+_Delo_ shows [Ah Kd] (One pair : K)
+Foxtrot collected 3.55€ from pot
+*** SUMMARY ***
+Total pot 3.55€ | Rake 0.40€
+Winamax Poker - Cash - HandId: #synthetic-mw-2 - Holdem no limit (0.01€/0.02€) - 2026/11/25 00:25:00 UTC
+Table: 'Synthetic' 6-max (real money) Seat #1 is the button
+Seat 1: Alfa (2€)
+Seat 2: Bravo (2€)
+Seat 3: Charlie (2€)
+Seat 4: _Delo_ (2€)
+*** ANTE/BLINDS ***
+Bravo posts small blind 0.01€
+Charlie posts big blind 0.02€
+Dealt to _Delo_ [Qc Jc]
+*** PRE-FLOP ***
+_Delo_ calls 0.02€
+Alfa calls 0.02€
+Bravo calls 0.01€
+Charlie checks
+*** FLOP *** [Tc 9c 2d]
+Bravo checks
+Charlie checks
+_Delo_ bets 0.06€
+Alfa folds
+Bravo folds
+Charlie folds
+Uncalled bet (0.06€) returned to _Delo_
+_Delo_ collected 0.08€ from pot
+*** SUMMARY ***
+Total pot 0.08€ | No rake

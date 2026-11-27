@@ -1,0 +1,12 @@
+{
+  "method": "Independent normal-form linear programming, scipy HiGHS",
+  "matrix_shape": [
+    16,
+    16
+  ],
+  "value_bb": -7.142857142857142,
+  "cfr_value_bb": -7.145340288165225,
+  "absolute_difference_bb": 0.0024831453080826904,
+  "cfr_exploitability_bb": 0.013313159794795748,
+  "passed": true
+}

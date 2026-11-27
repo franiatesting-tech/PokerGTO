@@ -1,0 +1,17 @@
+node_modules/
+dist/
+engine/target/
+.DS_Store
+# --- Datos privados del usuario: NUNCA en el repositorio (es público) ---
+# Historial anonimizado pero privado (3.319 manos) y su versión comprimida.
+src/initial-data.json
+src/initial-data.ts
+# Auditorías con IDs de mano o resultados personales.
+docs/import-audit.json
+docs/rake-audit.json
+# Identidad del despliegue privado.
+.openai/
+# Build autónomo con datos embebidos.
+../PokerLab_GTO.html
+# Capturas de QA con manos reales.
+qa/private/
