@@ -1,0 +1,38 @@
+// QA de la práctica realista: plantilla CO abre · BTN paga, solve del flop real
+// con el WASM, decisión elegida por frecuencias del equilibrio y liberación.
+import { createRequire } from "node:module";
+const { chromium } = createRequire(import.meta.url)("playwright");
+const BASE = process.env.BASE || "http://localhost:4173/";
+const W = +(process.env.W || 390);
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: W, height: 844 } });
+const errors = [];
+page.on("pageerror", (e) => errors.push(String(e)));
+page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+const log = (...a) => console.log(`[práctica ${W}]`, ...a);
+await page.goto(BASE);
+await page.waitForSelector(".home");
+await page.getByRole("button", { name: "Práctica", exact: true }).last().click();
+await page.getByRole("button", { name: "Spot realista", exact: true }).click();
+const t0 = Date.now();
+await page.getByRole("button", { name: /Preparar spot realista/ }).click();
+await page.getByRole("region", { name: "Ejercicio postflop" }).waitFor({ timeout: 240000 });
+log("spot preparado en", ((Date.now() - t0) / 1000).toFixed(1), "s");
+const txt = await page.getByRole("region", { name: "Ejercicio postflop" }).innerText();
+log("contexto preflop visible:", /CO\)? sube a 3 bb/.test(txt) && /BTN\)? iguala 3 bb/.test(txt), "· posiciones CO/BTN:", /\bCO\b/.test(txt) && /\bBTN\b/.test(txt));
+const seats = await page.locator(".sp-seat").count();
+log("asientos en la mesa:", seats, "· acciones del menú:", (await page.locator(".trainer .sp-action b").allInnerTexts()).join(" | "));
+await page.screenshot({ path: `qa/private/${W}-12-practica-realista.png` });
+await page.locator(".trainer .sp-action").first().click();
+await page.getByText(/Mayor EV en este cálculo|Indiferente dentro del error|Hay una opción con más EV/).waitFor();
+await page.screenshot({ path: `qa/private/${W}-13-practica-feedback.png`, fullPage: true });
+const t1 = Date.now();
+await page.getByRole("button", { name: /Siguiente decisión|Siguiente ejercicio/ }).first().click();
+await page.waitForFunction(() => !document.body.innerText.includes("Eligiendo una decisión"), null, { timeout: 60000 });
+log("otra decisión del mismo flop en", ((Date.now() - t1) / 1000).toFixed(1), "s");
+log("motor activo antes de salir:", await page.locator(".engine-chip").count() > 0 || (await page.getByText(/Motor del spot activo/).count()) > 0);
+await page.getByRole("button", { name: "Inicio", exact: true }).last().click();
+await page.getByRole("button", { name: "Práctica", exact: true }).last().click();
+log("motor liberado al salir:", (await page.getByText(/Motor del spot activo/).count()) === 0);
+log("errores de consola:", errors.length, errors.slice(0, 3));
+await browser.close();

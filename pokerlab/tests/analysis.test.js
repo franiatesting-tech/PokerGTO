@@ -100,3 +100,17 @@ test("off-path lines (actions almost absent from the equilibrium) force low conf
   assert.equal(off.confidence.level, "low");
   assert.match(off.confidence.reason, /casi ausentes del equilibrio/);
 });
+
+import { statsByPosition, winningsSeries } from "../src/analytics.ts";
+test("tracker stats by position keep numerators and denominators; winnings split by showdown", () => {
+  const { rows, total } = statsByPosition(hands);
+  assert.equal(total.hands, 2);
+  const btn = rows.find((r) => r.position === "BTN");
+  assert.deepEqual(btn.pfr, { k: 1, n: 1 });
+  assert.deepEqual(btn.cbet, { k: 1, n: 1 });
+  assert.deepEqual(btn.wsd, { k: 0, n: 1 }, "hero lost the showdown");
+  const s = winningsSeries(hands, "bb");
+  assert.equal(s.length, 3);
+  const last = s.at(-1);
+  assert.ok(Math.abs(last.t - (last.sd + last.nsd)) < 1e-9);
+});

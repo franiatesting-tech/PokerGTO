@@ -15,6 +15,18 @@ function walkLine(g: any, line: any[]) {
   const mapping: any[] = [];
   const sb: [number, number] = [0, 0];
   for (const [k, step] of line.entries()) {
+    if (step.kind === "card") {
+      // Carta real de turn/river: rama de azar del árbol.
+      const c = node.chance ? node.cards.find((x: any) => x.card === step.card) : null;
+      if (!c) return { ok: false, nodes, mapping, failedAt: k, path };
+      path = [...path, c.id];
+      node = JSON.parse(g.node(JSON.stringify(path)));
+      nodes.push(node);
+      sb[0] = 0;
+      sb[1] = 0;
+      mapping.push({ step: k, kind: "card", card: step.card, exact: true, toLabel: step.card });
+      continue;
+    }
     const t = translateAction(node, step, [sb[0], sb[1]]);
     if (t.index < 0) return { ok: false, nodes, mapping, failedAt: k, path };
     const a = node.actions[t.index];
@@ -97,6 +109,53 @@ self.onmessage = async (e) => {
       }
       self.postMessage({ type: "sensitivity-done", requestId: d.requestId });
       return;
+    }
+    if (d.type === "sample") {
+      // Elige un nodo de práctica recorriendo el árbol con las frecuencias del
+      // equilibrio (acción agregada del rango que actúa; cartas al azar).
+      if (!engine || d.runId !== runId) throw Error("El motor de este spot ya se liberó. Genera un spot nuevo.");
+      const STREETS = ["flop", "turn", "river"];
+      const streetOf = (n: any) => STREETS[Math.max(0, n.board.length - 3)];
+      const target = d.street || "any";
+      for (let attempt = 0; attempt < 30; attempt++) {
+        let path: number[] = [];
+        let node = JSON.parse(engine.node("[]"));
+        const nodes = [node];
+        let found: any = null;
+        for (let guard = 0; guard < 16 && !node.terminal; guard++) {
+          if (node.chance) {
+            const c = node.cards[Math.floor(Math.random() * node.cards.length)];
+            path = [...path, c.id];
+          } else {
+            const st = streetOf(node);
+            if (target !== "any" && STREETS.indexOf(st) > STREETS.indexOf(target)) break;
+            const want = target === "any" || st === target;
+            if (want && Math.random() < 0.5) {
+              found = node;
+              break;
+            }
+            const w = node.combos.reduce((a: number, c: any) => a + c.reach, 0);
+            const freq = node.actions.map((_: any, i: number) => (w ? node.combos.reduce((a: number, c: any) => a + c.reach * c.strategy[i], 0) / w : 0));
+            let x = Math.random(),
+              pick = freq.length - 1;
+            for (let i = 0; i < freq.length; i++) {
+              x -= freq[i];
+              if (x < 0) {
+                pick = i;
+                break;
+              }
+            }
+            path = [...path, pick];
+          }
+          node = JSON.parse(engine.node(JSON.stringify(path)));
+          nodes.push(node);
+        }
+        if (found && found.combos?.length) {
+          self.postMessage({ type: "sample", runId, nodes, requestId: d.requestId });
+          return;
+        }
+      }
+      throw Error("No se encontró una decisión en esa calle siguiendo el equilibrio. Prueba otra calle o un flop nuevo.");
     }
     if (d.type === "explore" || d.type === "explore-line") {
       if (!engine || d.runId !== runId)

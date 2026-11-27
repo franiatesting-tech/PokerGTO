@@ -5,44 +5,47 @@ ok 4 - spaced repetition: misses come back soon, hits climb boxes; concepts aggr
 ok 5 - private history: coverage totals 5475 decisions with 0 validated
 ok 6 - sensitivity variants only perturb ranges or sizes; robustness needs unanimous, unsimplified verdicts
 ok 7 - off-path lines (actions almost absent from the equilibrium) force low confidence
-ok 8 - 3319 real hands reconcile cents, counts, bb and all decisions
-ok 9 - every pot layer and summary balances including bonus and uncalled amounts
-ok 10 - every hand: decision snapshots never contain future board cards
-ok 11 - raise-to is incremental; current wager and call correct; explicit return supported
-ok 12 - hash anonymization removes player identity and preserves values
-ok 13 - evaluator: wheel, full house, flush, straight flush and board tie
-ok 14 - 1326 combinations, weighted ranges, blocker removal and no double count
-ok 15 - solver validates unsupported rake, repeated board and large ranges
-ok 16 - exact known winner river equilibrium has value half pot
-ok 17 - real combo solve converges, valid strategy sums and reproducibility
-ok 18 - best response never has knowledge of hidden opponent combo
-ok 19 - pseudo-harmonic mapping (Ganzfried & Sandholm 2013) between menu sizes
-ok 20 - labels follow the menu for bets, raises, all-in and basic actions
-ok 21 - historical sizes are translated to the closest available menu option
-ok 22 - street bets and node labels from the cached path
-ok 23 - action palette keeps white text at WCAG AA contrast (≥ 4.5:1)
-ok 24 - key text tokens meet AA on the app background
-ok 25 - new Midnight theme text and primary button meet AA
-ok 26 - preflop trainer uses a readable source cell and excludes uncertain annotations
-ok 27 - historical loss is a study theme and not inferred decision error
-ok 28 - historical opponent is matched before using a positional chart
-ok 29 - 46 workbook charts retain every class and its source coordinate
-ok 30 - sample transcriptions distinguish source categories and annotate overlaps
-ok 31 - legends never enter transferable hand classes
-ok 32 - 169 visual classes and exact weighted combo roundtrip
-ok 33 - editing one hand class preserves other exact combos and board blockers
-ok 34 - every memory plan stays inside the PokerLab menu and keeps the spot
-ok 35 - plans never re-add sizes the user switched off
-ok 36 - synthetic hands: invariants hold and accounting squares
-ok 37 - replay snapshot shows hero cards, hides rival cards and future board
-ok 38 - coverage: preflop → reference, multiway → unsupported, HU postflop → proxy, never validated
-ok 39 - scenario from history keeps pot/stack, encodes the street line and lists assumptions
-ok 40 - preflop chart spot: concrete valid combo of the class, no EV, sequence derived not invented
-ok 41 - solver path maps to semantic actions/cards with pot and stacks
-ok 42 - hand classes and draws come from the cards
-ok 43 - blockers: holding the A of the flush suit removes nut flush combos
-ok 44 - private history: every hand validates, no future leakage, coverage counted honestly
-# tests 44
-# pass 44
+ok 8 - tracker stats by position keep numerators and denominators; winnings split by showdown
+ok 9 - 3319 real hands reconcile cents, counts, bb and all decisions
+ok 10 - every pot layer and summary balances including bonus and uncalled amounts
+ok 11 - every hand: decision snapshots never contain future board cards
+ok 12 - raise-to is incremental; current wager and call correct; explicit return supported
+ok 13 - hash anonymization removes player identity and preserves values
+ok 14 - evaluator: wheel, full house, flush, straight flush and board tie
+ok 15 - 1326 combinations, weighted ranges, blocker removal and no double count
+ok 16 - solver validates unsupported rake, repeated board and large ranges
+ok 17 - exact known winner river equilibrium has value half pot
+ok 18 - real combo solve converges, valid strategy sums and reproducibility
+ok 19 - best response never has knowledge of hidden opponent combo
+ok 20 - pseudo-harmonic mapping (Ganzfried & Sandholm 2013) between menu sizes
+ok 21 - labels follow the menu for bets, raises, all-in and basic actions
+ok 22 - historical sizes are translated to the closest available menu option
+ok 23 - street bets and node labels from the cached path
+ok 24 - action palette keeps white text at WCAG AA contrast (≥ 4.5:1)
+ok 25 - key text tokens meet AA on the app background
+ok 26 - new Midnight theme text and primary button meet AA
+ok 27 - preflop trainer uses a readable source cell and excludes uncertain annotations
+ok 28 - historical loss is a study theme and not inferred decision error
+ok 29 - historical opponent is matched before using a positional chart
+ok 30 - 46 workbook charts retain every class and its source coordinate
+ok 31 - sample transcriptions distinguish source categories and annotate overlaps
+ok 32 - legends never enter transferable hand classes
+ok 33 - 169 visual classes and exact weighted combo roundtrip
+ok 34 - editing one hand class preserves other exact combos and board blockers
+ok 35 - every memory plan stays inside the PokerLab menu and keeps the spot
+ok 36 - plans never re-add sizes the user switched off
+ok 37 - synthetic hands: invariants hold and accounting squares
+ok 38 - replay snapshot shows hero cards, hides rival cards and future board
+ok 39 - coverage: preflop → reference, multiway → unsupported, HU postflop → proxy, never validated
+ok 40 - scenario from history: flop-rooted tree, real line with cards, chart ranges
+ok 41 - preflop chart spot: concrete valid combo of the class, no EV, sequence derived not invented
+ok 42 - solver path maps to semantic actions/cards with pot and stacks
+ok 43 - hand classes and draws come from the cards
+ok 44 - blockers: holding the A of the flush suit removes nut flush combos
+ok 45 - private history: every hand validates, no future leakage, coverage counted honestly
+ok 46 - hero combo is written high rank first, as the engine requires
+ok 47 - practice templates: full preflop context, exact pot and stacks, chart ranges
+# tests 47
+# pass 47
 # fail 0
 # skipped 0

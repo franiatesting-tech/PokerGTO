@@ -14,6 +14,9 @@ import { CompositionChart, DifferencesTable, EquityDistribution, EvBars, Explana
 import { explainCombo, treeSimplified } from "./spot/explain.ts";
 import { blockerEffect } from "./spot/hands.ts";
 import { weightedCombo } from "./practice-utils.js";
+import { scenarioFromHistory } from "./spot/scenario.ts";
+import { TEMPLATES, randomFlop, templateSpot } from "./practice/templates.ts";
+import preflopSource from "./preflop-charts.json";
 import { robustness, sensitivityVariants } from "./spot/sensitivity.ts";
 import { ALL_SIZES, MENU_DEFAULT, MENU_SIZES, engineToSizes, labelNode, sizesToEngine, streetBetsAlong, translateAction, type SizeId } from "./spot/menu.ts";
 
@@ -70,7 +73,10 @@ export function ProLab({ onPractice, seed, openRequest, onOpenHand }: any) {
     [estimate, setEstimate] = useState<any>(null),
     [decisionPath, setDecisionPath] = useState<number[] | null>(null),
     [declared, setDeclared] = useState<any>(null),
-    [sens, setSens] = useState<any>(null);
+    [sens, setSens] = useState<any>(null),
+    [engineMB, setEngineMB] = useState(0),
+    // Presupuesto de memoria del motor: 384 MB en dispositivos con ≥ 6 GB declarados, 192 MB si no.
+    [budgetMb, setBudgetMb] = useState<number>(() => ((navigator as any).deviceMemory >= 6 ? 384 : 192));
   const worker = useRef<any>(null);
   const estimator = useRef<any>(null);
   const current = useRef<any>(null);
@@ -78,9 +84,10 @@ export function ProLab({ onPractice, seed, openRequest, onOpenHand }: any) {
   savedRef.current = saved;
 
   const persist = async (r: any) => {
-    const s = [r, ...savedRef.current.filter((x) => x.runId !== r.runId)].slice(0, 12);
+    // Biblioteca acotada: 6 soluciones como máximo (comprimidas en el dispositivo).
+    const s = [r, ...savedRef.current.filter((x) => x.runId !== r.runId)].slice(0, 6);
     setSaved(s);
-    await db.put("pro-solutions", s).catch(() => {});
+    await db.putZ("pro-solutions", s).catch(() => {});
   };
   const openRun = (r: any, path: number[] | null = null, key = "") => {
     current.current = r;
@@ -97,15 +104,30 @@ export function ProLab({ onPractice, seed, openRequest, onOpenHand }: any) {
     setCkey(key);
     setCls(key ? handClassOf([key.slice(0, 2), key.slice(2)]) : "");
   };
+  // Spot realista de una plantilla (secuencia preflop completa y rangos de las tablas).
+  const loadTemplate = (id: string, flop: string[] = randomFlop()) => {
+    const t = TEMPLATES.find((x) => x.id === id) || TEMPLATES[0];
+    const built = templateSpot(t, flop, preflopSource.charts as any);
+    setRun(null);
+    setNode(null);
+    setLive(false);
+    setOrigin({ scenario: built.scenario, context: built.context });
+    setInput(built.scenario.input);
+    setProfile(profileOf(built.scenario.input));
+    setImportNote("");
+    setShowBuilder(true);
+    setCkey("");
+    setCls("");
+  };
   useEffect(() => {
-    db.get("pro-solutions").then((s) => {
+    db.getZ("pro-solutions").then((s) => {
       if (s?.length) {
         setSaved(s);
         if (!seed && !openRequest) {
           openRun(s[0], s[0].decisionPath);
           setLive(false);
         }
-      }
+      } else if (!seed && !openRequest) loadTemplate("co-btn", ["Ks", "7h", "2c"]);
     });
     return () => {
       worker.current?.terminate();
@@ -140,7 +162,7 @@ export function ProLab({ onPractice, seed, openRequest, onOpenHand }: any) {
   // Volver a una solución concreta (desde la práctica).
   useEffect(() => {
     if (!openRequest) return;
-    db.get("pro-solutions").then((s) => {
+    db.getZ("pro-solutions").then((s) => {
       const r = (s || []).find((x: any) => x.runId === openRequest.runId);
       if (!r) {
         setError("Esa solución ya no está en tu biblioteca (se guardan las 12 más recientes). La práctica conserva una instantánea del nodo.");
@@ -155,18 +177,42 @@ export function ProLab({ onPractice, seed, openRequest, onOpenHand }: any) {
     if (!showBuilder) return;
     const t = setTimeout(() => {
       try {
-        if (!estimator.current) {
-          estimator.current = new Worker();
-          estimator.current.onmessage = (e: any) => e.data.type === "estimate" && setEstimate(e.data.rows);
-        }
-        estimator.current.postMessage({ type: "estimate", input, autoSimplify, allowCompression });
+        // Worker efímero: se cierra en cuanto responde (no retiene memoria).
+        estimator.current?.terminate();
+        const w = new Worker();
+        estimator.current = w;
+        w.onmessage = (e: any) => {
+          if (e.data.type === "estimate") setEstimate(e.data.rows);
+          w.terminate();
+          if (estimator.current === w) estimator.current = null;
+        };
+        w.postMessage({ type: "estimate", input: { ...input, memoryLimitMb: budgetMb }, autoSimplify, allowCompression });
       } catch {
         setEstimate(null);
       }
     }, 500);
     return () => clearTimeout(t);
-  }, [input, autoSimplify, allowCompression, showBuilder]);
+  }, [input, autoSimplify, allowCompression, showBuilder, budgetMb]);
 
+  // Liberar el motor: termina el worker y con él toda la memoria del árbol.
+  const releaseEngine = () => {
+    worker.current?.terminate();
+    worker.current = null;
+    setLive(false);
+    setEngineMB(0);
+  };
+  useEffect(() => {
+    let timer: any;
+    const onVis = () => {
+      if (document.hidden) timer = setTimeout(releaseEngine, 30000);
+      else clearTimeout(timer);
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      document.removeEventListener("visibilitychange", onVis);
+      clearTimeout(timer);
+    };
+  }, []);
   function walkLine(r: any, w: any) {
     const sc = r.scenario;
     if (!sc?.line) return;
@@ -200,6 +246,7 @@ export function ProLab({ onPractice, seed, openRequest, onOpenHand }: any) {
         setBudget("");
         setShowBuilder(false);
         setLive(true);
+        setEngineMB(r.metrics?.memoryBytes || 0);
         await persist(r);
         if (r.scenario?.line) walkLine(r, w);
         else if (r.scenario) {
@@ -239,7 +286,7 @@ export function ProLab({ onPractice, seed, openRequest, onOpenHand }: any) {
     };
     w.postMessage({
       type: "solve",
-      input: { ...input, betSizes: input.betSizes.trim(), raiseSizes: input.raiseSizes.trim() },
+      input: { ...input, betSizes: input.betSizes.trim(), raiseSizes: input.raiseSizes.trim(), memoryLimitMb: budgetMb },
       iterations: iters,
       tolerance,
       autoSimplify,
@@ -261,7 +308,7 @@ export function ProLab({ onPractice, seed, openRequest, onOpenHand }: any) {
       return;
     }
     if (!live) {
-      setError("Nodo sin caché. Recalcula el mismo spot para explorar el árbol completo.");
+      setError("Ese nodo no está guardado y el motor ya se liberó para ahorrar memoria. Recalcula el spot para explorarlo.");
       return;
     }
     worker.current.postMessage({ type: "explore", path, runId: run.runId });
@@ -296,14 +343,14 @@ export function ProLab({ onPractice, seed, openRequest, onOpenHand }: any) {
   const onSpotIndex = (i: number) => {
     if (!spot) return;
     if (!run || !node) {
-      if (origin?.context && onOpenHand) onOpenHand(origin.context.source.id, i);
+      if (origin?.context?.source?.kind === "hand-history" && onOpenHand) onOpenHand(origin.context.source.id, i);
       return;
     }
     if (i >= spotIndex) return;
     const e: any = spot.events[i];
     if (e?.sourceRef?.kind === "solver-path") explore(e.sourceRef.ref.path.slice(0, -1));
     else if (e?.kind === "note") explore([]);
-    else if (origin?.context && onOpenHand) onOpenHand(origin.context.source.id, i);
+    else if (origin?.context?.source?.kind === "hand-history" && onOpenHand) onOpenHand(origin.context.source.id, i);
   };
   // Frecuencia con la que el árbol toma cada paso de la ruta actual (reach del rango que actúa).
   const lineFreqs = useMemo(() => {
@@ -443,9 +490,9 @@ export function ProLab({ onPractice, seed, openRequest, onOpenHand }: any) {
     <>
       <div className="page-heading">
         <div>
-          <div className="eyebrow">POSTFLOP STUDIO · MOTOR DCFR</div>
+          <div className="eyebrow">MOTOR DCFR · HEADS-UP</div>
           <h1>
-            La decisión, a fondo<span>.</span>
+            Solver postflop
           </h1>
           <p>Contexto, historia hasta aquí, acciones con EV y explicación con números.</p>
         </div>
@@ -460,6 +507,16 @@ export function ProLab({ onPractice, seed, openRequest, onOpenHand }: any) {
           <span>
             <b>Rango importado de la biblioteca.</b> {importNote}
           </span>
+        </div>
+      )}
+      {live && engineMB > 0 && (
+        <div className="engine-chip" role="status">
+          <span>
+            Motor activo · {MB(engineMB)} en memoria
+          </span>
+          <button className="text-button" onClick={releaseEngine}>
+            Liberar
+          </button>
         </div>
       )}
       {run && node && (
@@ -499,7 +556,7 @@ export function ProLab({ onPractice, seed, openRequest, onOpenHand }: any) {
           headerExtra={
             <>
               {changed && <strong className="pro-changed">Cambios sin calcular: el resultado corresponde al escenario anterior.</strong>}
-              {origin?.context && onOpenHand && (
+              {origin?.context?.source?.kind === "hand-history" && onOpenHand && (
                 <button className="text-button" onClick={() => onOpenHand(origin.context.source.id, origin.scenario.origin.decisionIndex)}>
                   <History size={14} /> Volver al replayer
                 </button>
@@ -567,11 +624,11 @@ export function ProLab({ onPractice, seed, openRequest, onOpenHand }: any) {
       )}
       {origin?.scenario && (
         <section className="sp-panel" aria-label="Supuestos del escenario" id="sec-supuestos">
-          <h3>Supuestos y diferencias con la mano real</h3>
+          <h3>{origin.context?.source?.kind === "hand-history" ? "Supuestos y diferencias con la mano real" : "Supuestos del spot"}</h3>
           <p>
             Este solve es una <b>hipótesis condicionada</b>, no el análisis GTO de tu mano: los rangos de llegada no se reconstruyen y las calles anteriores no entran en el árbol.
           </p>
-          <DifferencesTable rows={origin.scenario.differences} />
+          {origin.scenario.differences?.length > 0 && <DifferencesTable rows={origin.scenario.differences} />}
           <details>
             <summary>{origin.scenario.assumptions.length} supuestos explícitos</summary>
             <ul>
@@ -621,7 +678,7 @@ export function ProLab({ onPractice, seed, openRequest, onOpenHand }: any) {
             <p className="small-muted">
               Traducción de la línea al árbol resuelto:{" "}
               {run.lineMapping
-                .map((m: any) => `${m.player} ${m.kind}${m.fromFrac != null ? ` ${fmt(m.amount, 2)} bb (${fmt(m.fromFrac * 100, 0)} %)` : ""} → ${m.toLabel}${m.exact ? "" : " (aprox.)"}`)
+                .map((m: any) => (m.kind === "card" ? `[${m.card}]` : `${m.player} ${m.kind}${m.fromFrac != null ? ` ${fmt(m.amount, 2)} bb (${fmt(m.fromFrac * 100, 0)} %)` : ""} → ${m.toLabel}${m.exact ? "" : " (aprox.)"}`))
                 .join(" · ")}
             </p>
           )}
@@ -653,11 +710,11 @@ export function ProLab({ onPractice, seed, openRequest, onOpenHand }: any) {
         {showBuilder && (
           <section className="panel solver-config pro-config">
             <div className="pro-presets">
-              <small>EMPEZAR CON UN EJEMPLO</small>
-              <div>
-                {(["Flop", "Turn", "River"] as const).map((street) => (
-                  <button key={street} onClick={() => preset(street)} className={input.board.trim().split(/\s+/).length === { Flop: 3, Turn: 4, River: 5 }[street] ? "active" : ""}>
-                    {street}
+              <small>SITUACIÓN REAL (TABLAS DE REFERENCIA, FLOP AL AZAR)</small>
+              <div className="tpl-chips">
+                {TEMPLATES.map((t) => (
+                  <button key={t.id} onClick={() => loadTemplate(t.id)} className={origin?.context?.source?.id === t.id ? "active" : ""}>
+                    {t.label}
                   </button>
                 ))}
               </div>
@@ -687,7 +744,15 @@ export function ProLab({ onPractice, seed, openRequest, onOpenHand }: any) {
             </p>
             <label className="field">
               Board
-              <input value={input.board} onChange={(e) => setInput({ ...input, board: e.target.value })} aria-describedby="board-help" />
+              <input
+                value={input.board}
+                onChange={(e) => {
+                  // Cambiar el board rompe la historia real: pasa a ser un spot manual.
+                  setOrigin(null);
+                  setInput({ ...input, board: e.target.value });
+                }}
+                aria-describedby="board-help"
+              />
             </label>
             {(() => {
               const cards = parseCards(input.board);
@@ -710,7 +775,16 @@ export function ProLab({ onPractice, seed, openRequest, onOpenHand }: any) {
               ].map(([k, l]) => (
                 <label className="field" key={k}>
                   {l}
-                  <input type="number" inputMode="decimal" value={input[k]} onChange={(e) => setInput({ ...input, [k]: +e.target.value })} aria-invalid={input[k] < 0 || (k !== "bonus" && !(input[k] > 0))} />
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    value={input[k]}
+                    onChange={(e) => {
+                      setOrigin(null);
+                      setInput({ ...input, [k]: +e.target.value });
+                    }}
+                    aria-invalid={input[k] < 0 || (k !== "bonus" && !(input[k] > 0))}
+                  />
                   {k !== "bonus" && !(input[k] > 0) && <small className="error">Debe ser mayor que 0</small>}
                 </label>
               ))}
@@ -790,14 +864,38 @@ export function ProLab({ onPractice, seed, openRequest, onOpenHand }: any) {
                     Árbol solicitado: <b>{MB(requestedRow.uncompressed)}</b> sin compresión · <b>{MB(requestedRow.compressed)}</b> comprimido · límite {MB(requestedRow.limit)} · combos {requestedRow.combos?.join(" / ")}.
                   </p>
                   <p>
+                    <label className="field inline-field">
+                      Presupuesto de memoria
+                      <select value={budgetMb} onChange={(e) => setBudgetMb(+e.target.value)}>
+                        {[128, 192, 256, 384, 512].map((m) => (
+                          <option key={m} value={m}>
+                            {m} MB{m === 192 ? " (seguro en móvil)" : m >= 384 ? " (móviles con mucha RAM)" : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                     {nextPlan ? (
                       <>
                         Se resolverá: <b>{nextPlan.reason}</b> ({MB(nextPlan.bytes)}; apuestas {nextPlan.betSizes}; raises {nextPlan.raiseSizes || "ninguno"}).
                         {nextPlan.betSizes !== requestedRow.betSizes || nextPlan.raiseSizes !== requestedRow.raiseSizes ? " Cambia el árbol y sus EV." : ""}
                       </>
                     ) : (
-                      <b className="error">Ningún plan cabe en el presupuesto: reduce rangos o empieza en turn/river.</b>
+                      <b className="error">Ningún plan cabe en el presupuesto: reduce rangos, sube el presupuesto o empieza el árbol más tarde.</b>
                     )}
+                  </p>
+                  {!nextPlan && origin?.context && origin.scenario.origin.rootStreet === "flop" && (origin.scenario.line || []).some((l: any) => l.kind === "card") && (
+                    <button
+                      className="secondary"
+                      onClick={() => {
+                        const sc = scenarioFromHistory(origin.context, origin.scenario.origin.decisionIndex, { charts: preflopSource.charts as any, rootAtStreet: true });
+                        setOrigin({ scenario: sc, context: origin.context });
+                        setInput(sc.input);
+                      }}
+                    >
+                      Versión ligera: empezar el árbol en la calle de la decisión
+                    </button>
+                  )}
+                  <p>
                   </p>
                   {requestedRow.lineErrors?.length > 0 && <p className="error">Líneas inválidas: {requestedRow.lineErrors.join(" · ")}</p>}
                 </>

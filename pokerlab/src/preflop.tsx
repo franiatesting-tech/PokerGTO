@@ -153,7 +153,7 @@ export function PreflopLab({ onSolver, focus }: any) {
         <div>
           <span className="eyebrow">BIBLIOTECA · 100 BB</span>
           <h1>
-            Rangos preflop<span>.</span>
+            Tablas preflop
           </h1>
           <p>
             Elige la acción previa y tu posición; consulta la matriz

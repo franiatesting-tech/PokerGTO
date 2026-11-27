@@ -87,15 +87,18 @@ log("volver al replayer en la decisión:", t3.includes("Ahora: tu decisión"));
 await page.getByRole("button", { name: "Cerrar replayer" }).click();
 // Spot manual de flop sin historia inventada.
 await page.getByRole("button", { name: "Editar spot y rangos" }).click().catch(() => {});
-await page.getByRole("button", { name: "Flop", exact: true }).click();
+await page.getByRole("button", { name: /CO abre 3 bb · BTN paga/ }).click();
+const tplTxt = await page.locator("main").innerText();
+log("plantilla realista: 6 asientos:", (await page.locator(".sp-seat").count()) === 6, "· sube a 3 bb:", /sube a 3 bb/.test(tplTxt));
+await page.locator("label.field", { hasText: "Board" }).locator("input").first().fill("Ks 3s 9d");
 const t4 = await page.locator("main").innerText();
 log("manual flop: 'Secuencia anterior no especificada':", t4.includes("Secuencia anterior no especificada"));
 await page.screenshot({ path: out("09-manual-flop"), fullPage: false });
 // Preflop sin EV.
 await page.getByRole("button", { name: "Práctica", exact: true }).last().click();
 if (await page.getByRole("button", { name: "Cambiar tipo" }).count()) await page.getByRole("button", { name: "Cambiar tipo" }).click();
+await page.getByRole("button", { name: "Elegir", exact: true }).click();
 await page.getByRole("button", { name: "Preflop · tabla" }).click();
-await page.getByRole("button", { name: "Aleatorio" }).click();
 await page.getByRole("button", { name: /Generar ejercicio/ }).click();
 await page.getByRole("region", { name: "Ejercicio preflop" }).waitFor();
 await page.locator(".preflop-practice .action-buttons button").first().click();

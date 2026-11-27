@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
+import { gunzipSync, strFromU8 } from "fflate";
 import { createRoot } from "react-dom/client";
 import {
   Home,
@@ -40,12 +41,12 @@ import { hasInitialData, loadInitialData } from "./initial-data-loader";
 import { spotFromHand } from "./spot/from-history.ts";
 import { spotFromChart } from "./spot/from-chart.ts";
 import { scenarioFromHistory } from "./spot/scenario.ts";
-import { classifyDecision, heroDecisionIndexes, snapshotAt, STREET_LABEL, SUPPORT_LABEL } from "./spot/model.ts";
+import { classifyDecision, heroDecisionIndexes, LEGAL_LABEL, snapshotAt, STREET_LABEL, SUPPORT_LABEL } from "./spot/model.ts";
 import { SpotStudio } from "./spot/ui/SpotStudio.tsx";
 import { EvBars, ExplanationCard } from "./spot/ui/Analysis.tsx";
 import { actionColor } from "./spot/ui/palette.ts";
 import { explainCombo } from "./spot/explain.ts";
-import { coverageCounts, coverageRows, observedByPosition, opportunityStats } from "./analytics.ts";
+import { coverageCounts, coverageRows, observedByPosition, opportunityStats, statsByPosition, winningsSeries, type PositionRow } from "./analytics.ts";
 import { conceptProgress, dueItems, postflopConcepts, preflopConcepts, schedule } from "./practice/srs.ts";
 import { aggregate } from "./parser.js";
 import { handClass, expandRange, ENGINE } from "./solver.js";
@@ -61,6 +62,8 @@ import preflopSource from "./preflop-charts.json";
 import {preflopQuestion,historyClusters,weightedCombo,similarSolvedRun,chartForHand} from "./practice-utils.js";
 import { spotFromRun } from "./spot/from-solver.ts";
 import { MENU_DEFAULT, labelNode } from "./spot/menu.ts";
+import { TEMPLATES, randomFlop, templateSpot } from "./practice/templates.ts";
+import ProWorker from "./pro.worker?worker&inline";
 const fmt = (n: number, d = 1): string =>
   new Intl.NumberFormat("es-ES", {
     minimumFractionDigits: d,
@@ -153,162 +156,132 @@ function Empty({ title, children }: any) {
   );
 }
 function Chart({ hands, unit, setUnit }: any) {
-  const [limit, setLimit] = useState(100),
-    [focus, setFocus] = useState<number | null>(null);
-  let sample = hands.slice(
-      -Math.max(1, Math.round((hands.length * limit) / 100)),
-    ),
-    sum = 0;
-  let full = [
-    0,
-    ...sample.map((h) => (sum += unit === "€" ? h.net / 100 : h.netbb)),
-  ];
-  let step = Math.max(1, Math.floor(full.length / 260)),
-    vals = full.filter((_, i) => i % step === 0 || i === full.length - 1);
+  const [focus, setFocus] = useState<number | null>(null);
+  const series = useMemo(() => winningsSeries(hands, unit === "€" ? "€" : "bb"), [hands, unit]);
+  const step = Math.max(1, Math.floor(series.length / 300));
+  const pts = series.filter((_, i) => i % step === 0 || i === series.length - 1);
   const w = 800,
-    ht = 205,
-    pad = 30,
-    min = Math.min(...vals, 0),
-    max = Math.max(...vals, 1),
-    y = (v) => ht - pad - ((v - min) / (max - min)) * (ht - pad * 2),
-    x = (i) => pad + (i / Math.max(vals.length - 1, 1)) * (w - pad * 2),
-    path = vals.map((v, i) => (i ? "L" : "M") + x(i) + "," + y(v)).join(" ");
+    ht = 220,
+    padL = 44,
+    padR = 10,
+    padY = 16;
+  const all = pts.flatMap((p) => [p.t, p.sd, p.nsd]);
+  const min = Math.min(0, ...all),
+    max = Math.max(0.0001, ...all);
+  const y = (v: number) => padY + (1 - (v - min) / (max - min || 1)) * (ht - padY * 2);
+  const x = (i: number) => padL + (i / Math.max(pts.length - 1, 1)) * (w - padL - padR);
+  const path = (k: "t" | "sd" | "nsd") => pts.map((p, i) => (i ? "L" : "M") + x(i).toFixed(1) + "," + y(p[k]).toFixed(1)).join(" ");
+  const ticks = [min, (min + max) / 2, max];
+  const last = series[series.length - 1];
+  const f = (v: number) => (unit === "€" ? euro(Math.round(v * 100)) : signed(v) + " bb");
   return (
-    <section className="panel chart-panel">
+    <section className="panel chart-panel" aria-label="Gráfica de ganancias">
       <SectionTitle
-        title="Tu evolución"
+        title="Ganancias"
         aside={
           <div className="segmented">
             {["bb", "€"].map((u) => (
-              <button
-                key={u}
-                onClick={() => setUnit(u)}
-                className={u === unit ? "selected" : ""}
-              >
+              <button key={u} onClick={() => setUnit(u)} className={u === unit ? "selected" : ""} aria-pressed={u === unit}>
                 {u}
               </button>
             ))}
           </div>
         }
       />
-      <div className="chart-meta">
-        <span>
-          <i className="dot lime" />
-          Resultado neto
-        </span>
-        <span className="muted">
-          {fmt(sample.length, 0)} manos · incluye promociones
-        </span>
+      <div className="chart-legend" role="list">
+        <span role="listitem"><i className="ln ln-t" />Total <b>{f(last.t)}</b></span>
+        <span role="listitem"><i className="ln ln-sd" />Con showdown <b>{f(last.sd)}</b></span>
+        <span role="listitem"><i className="ln ln-nsd" />Sin showdown <b>{f(last.nsd)}</b></span>
       </div>
       <div
         className="chart"
         onPointerMove={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
-          setFocus(
-            Math.max(
-              0,
-              Math.min(
-                vals.length - 1,
-                Math.round(
-                  ((e.clientX - r.left) / r.width) * (vals.length - 1),
-                ),
-              ),
-            ),
-          );
+          setFocus(Math.max(0, Math.min(pts.length - 1, Math.round(((e.clientX - r.left) / r.width) * (pts.length - 1)))));
         }}
         onPointerLeave={() => setFocus(null)}
       >
-        <svg
-          viewBox={`0 0 ${w} ${ht}`}
-          role="img"
-          aria-label="Gráfico de resultado acumulado"
-        >
-          <defs>
-            <linearGradient id="area" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#b5f36e" stopOpacity=".17" />
-              <stop offset="100%" stopColor="#b5f36e" stopOpacity="0" />
-            </linearGradient>
-          </defs>
-          {[0, 0.5, 1].map((t) => (
-            <g key={t}>
-              <line
-                x1={pad}
-                x2={w - pad}
-                y1={y(min + (max - min) * t)}
-                y2={y(min + (max - min) * t)}
-                stroke="#293334"
-                strokeDasharray="3 5"
-              />
-              <text
-                x={w - pad}
-                y={y(min + (max - min) * t) - 5}
-                fill="#84918b"
-                textAnchor="end"
-                fontSize="11"
-              >
-                {fmt(min + (max - min) * t, 0)}
+        <svg viewBox={`0 0 ${w} ${ht}`} role="img" aria-label={`Ganancia acumulada en ${hands.length} manos: total ${f(last.t)}, con showdown ${f(last.sd)}, sin showdown ${f(last.nsd)}`}>
+          {ticks.map((t, k) => (
+            <g key={k}>
+              <line x1={padL} x2={w - padR} y1={y(t)} y2={y(t)} className="grid" />
+              <text x={padL - 6} y={y(t) + 4} textAnchor="end" className="tick">
+                {fmt(t, 0)}
               </text>
             </g>
           ))}
-          <path
-            d={`${path} L${w - pad},${ht - pad} L${pad},${ht - pad} Z`}
-            fill="url(#area)"
-          />
-          <path d={path} stroke="#b5f36e" strokeWidth="2.2" fill="none" />
-          {focus !== null && (
-            <g>
-              <line
-                x1={x(focus)}
-                x2={x(focus)}
-                y1={pad}
-                y2={ht - pad}
-                stroke="#a1b0a6"
-              />
-              <circle cx={x(focus)} cy={y(vals[focus])} r="4" fill="#b5f36e" />
-            </g>
-          )}
+          <line x1={padL} x2={w - padR} y1={y(0)} y2={y(0)} className="zero" />
+          <path d={path("nsd")} className="ln-nsd-path" />
+          <path d={path("sd")} className="ln-sd-path" />
+          <path d={path("t")} className="ln-t-path" />
+          {focus !== null && <line x1={x(focus)} x2={x(focus)} y1={padY} y2={ht - padY} className="cursor" />}
         </svg>
         {focus !== null && (
           <div className="chart-tip">
-            Mano ~{Math.min(sample.length, focus * step)} ·{" "}
-            {signed(vals[focus])} {unit}
+            Mano {fmt(Math.min(hands.length, focus * step), 0)} · total {f(pts[focus].t)} · SD {f(pts[focus].sd)} · sin SD {f(pts[focus].nsd)}
           </div>
         )}
       </div>
       <div className="chart-dates">
-        <span>{sample[0] ? date(sample[0].date) : "—"}</span>
-        <span>{sample.length ? date(sample.at(-1).date) : "—"}</span>
+        <span>{hands[0] ? date(hands[0].date) : "—"}</span>
+        <span>{fmt(hands.length, 0)} manos · incluye promociones</span>
+        <span>{hands.length ? date(hands.at(-1).date) : "—"}</span>
       </div>
-      <div className="chart-controls">
-        <label>
-          Ventana{" "}
-          <input
-            aria-label="Porcentaje de manos del gráfico"
-            type="range"
-            min="10"
-            max="100"
-            step="10"
-            value={limit}
-            onChange={(e) => setLimit(+e.target.value)}
-          />
-          {limit}%
-        </label>
-        <button
-          className="text-button"
-          onClick={() =>
-            download(
-              "PokerLab_resultados.csv",
-              "mano,fecha,neto_eur,neto_bb\n" +
-                sample
-                  .map((h) => [h.id, h.date, h.net / 100, h.netbb].join(","))
-                  .join("\n"),
-              "text/csv",
-            )
-          }
-        >
-          CSV <Download size={13} />
-        </button>
+    </section>
+  );
+}
+function StatsTable({ hands }: any) {
+  const { rows, total } = useMemo(() => statsByPosition(hands), [hands]);
+  const cols: [keyof PositionRow, string, string][] = [
+    ["vpip", "VPIP", "Pone dinero voluntariamente preflop"],
+    ["pfr", "PFR", "Sube preflop"],
+    ["threeBet", "3B", "3bet frente a un open"],
+    ["foldTo3Bet", "F3B", "Fold frente a 3bet tras abrir"],
+    ["cbet", "CB", "C-bet en flop heads-up"],
+    ["foldToCbet", "FCB", "Fold frente a c-bet heads-up"],
+    ["wtsd", "WTSD", "Llega a showdown tras ver el flop"],
+    ["wsd", "W$SD", "Gana dinero en showdown"],
+  ];
+  const cell = (c: any) => (c.n ? Math.round((c.k / c.n) * 100) : null);
+  return (
+    <section className="panel stats-panel" aria-label="Estadísticas por posición">
+      <SectionTitle title="Estadísticas por posición" aside={<Badge>% · n</Badge>} />
+      <div className="table-scroll" tabIndex={0} aria-label="Tabla desplazable">
+        <table className="tracker-table">
+          <thead>
+            <tr>
+              <th scope="col">Pos</th>
+              <th scope="col">Manos</th>
+              <th scope="col">bb/100</th>
+              {cols.map(([k, l, d]) => (
+                <th scope="col" key={k as string} title={d}>
+                  {l}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {[...rows, total].map((r) => (
+              <tr key={r.position} className={r.position === "Total" ? "total" : ""}>
+                <th scope="row">{r.position}</th>
+                <td>{fmt(r.hands, 0)}</td>
+                <td className={r.bb100 < 0 ? "negative" : "positive"}>{signed(r.bb100, 1)}</td>
+                {cols.map(([k]) => {
+                  const c: any = (r as any)[k];
+                  const v = cell(c);
+                  return (
+                    <td key={k as string} title={`${c.k}/${c.n}`}>
+                      {v == null ? "—" : v}
+                      <small>{c.n}</small>
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
+      <p className="small-muted">Cada celda: porcentaje y, debajo, el número de oportunidades. Con pocas oportunidades la cifra es poco fiable. bb/100 es el resultado observado (incluye promociones).</p>
     </section>
   );
 }
@@ -340,7 +313,7 @@ function App() {
     [answer, setAnswer] = useState<number | null>(null),
     [preflopDrill, setPreflopDrill] = useState<any>(null),
     [preflopAnswer, setPreflopAnswer] = useState<string | null>(null),
-    [practiceMode, setPracticeMode] = useState('random'),
+    [practiceMode, setPracticeMode] = useState('realista'),
     [practiceStreet, setPracticeStreet] = useState('preflop'),
     [practiceChartId, setPracticeChartId] = useState(preflopSource.charts[0].id),
     [historyClusterId, setHistoryClusterId] = useState(''),
@@ -357,7 +330,15 @@ function App() {
     [coverageStreet, setCoverageStreet] = useState("Todas"),
     [practiceView, setPracticeView] = useState<number | null>(null),
     [preflopFocus, setPreflopFocus] = useState<any>(null),
-    [pickerOpen, setPickerOpen] = useState(false);
+    [pickerOpen, setPickerOpen] = useState(false),
+    [tplId, setTplId] = useState("co-btn"),
+    [tplStreet, setTplStreet] = useState("any"),
+    [tplBusy, setTplBusy] = useState<any>(null),
+    [tplError, setTplError] = useState(""),
+    [tplMB, setTplMB] = useState(0),
+    [budgetMb, setBudgetMb] = useState<number>(() => ((navigator as any).deviceMemory >= 6 ? 384 : 192));
+  const tplWorker = useRef<Worker | null>(null),
+    tplRun = useRef<any>(null);
   const worker = useRef<Worker | null>(null),
     fileInput = useRef<HTMLInputElement>(null);
   const message = (t: string) => {
@@ -369,7 +350,7 @@ function App() {
     window.scrollTo(0, 0);
   };
   useEffect(() => {
-    db.get("pro-solutions").then((s) => setProSolutions(s || [])).catch(() => {});
+    db.getZ("pro-solutions").then((s) => setProSolutions(s || [])).catch(() => {});
   }, [page]);
   useEffect(() => {
     setPracticeView(null);
@@ -378,7 +359,7 @@ function App() {
   const clusters=useMemo(()=>historyClusters(hands,preflopSource.charts),[hands]);
   const saveSrs = (next: Record<string, any>) => {
     setSrs(next);
-    db.put("srs", next).catch(() => {});
+    db.putZ("srs", next).catch(() => {});
   };
   const openPreflopQuestion = (chartId = practiceChartId, hand?: string, origin = "Tabla de referencia elegida.") => {
     try {
@@ -389,7 +370,7 @@ function App() {
       setPreflopAnswer(null);
       setDrill(null);
       setPracticeChartId(chartId);
-      db.put("drill", { drill: d, answer: null }).catch(() => {});
+      db.putZ("drill", { drill: d, answer: null }).catch(() => {});
     } catch (e) {
       message(String((e as Error).message));
     }
@@ -432,7 +413,7 @@ function App() {
     setDrill(d);
     setAnswer(null);
     setPreflopDrill(null);
-    db.put("drill", { drill: d, answer: null }).catch(() => {});
+    db.putZ("drill", { drill: d, answer: null }).catch(() => {});
   };
   const prepareRandomPostflop=()=>{
     const deck='AKQJT98765432'.split('').flatMap(r=>['s','h','d','c'].map(s=>r+s));
@@ -441,6 +422,69 @@ function App() {
     setStudySeed({input:{board,oop:'AA,KK,QQ,JJ,AKs,AQs,AJs',ip:'TT,99,88,KQs,QJs,JTs,AKo',pot:street===3?6.5:street===4?14:24,stack:street===3?80:street===4?70:60,...MENU_DEFAULT,rakeRate:.1,rakeCap:25,unit:10,bonus:0,roundRake:true,addedLines:[],locked:[]},note:'Spot aleatorio de estudio. Ajusta ambos rangos y los tamaños; la respuesta aparece después de calcular.',created:Date.now()});
     navigate('Estudio');
   };
+  // ---- Práctica realista: un solve de flop, muchas preguntas; motor liberable ----
+  const releaseTpl = () => {
+    tplWorker.current?.terminate();
+    tplWorker.current = null;
+    tplRun.current = null;
+    setTplMB(0);
+  };
+  const sampleTpl = () => {
+    if (!tplWorker.current || !tplRun.current) return prepareTpl();
+    setTplBusy({ phase: "sample" });
+    tplWorker.current.postMessage({ type: "sample", runId: tplRun.current.runId, street: tplStreet });
+  };
+  const prepareTpl = () => {
+    releaseTpl();
+    setTplError("");
+    const t = TEMPLATES.find((x) => x.id === tplId) || TEMPLATES[0];
+    const flop = randomFlop();
+    let built: any;
+    try {
+      built = templateSpot(t, flop, preflopSource.charts as any);
+    } catch (e) {
+      setTplError(String((e as Error).message));
+      return;
+    }
+    const w = new ProWorker();
+    tplWorker.current = w;
+    setTplBusy({ phase: "solve", done: 0, total: 120, flop });
+    w.onmessage = (e: any) => {
+      const d = e.data;
+      if (d.type === "budget") setTplBusy((b: any) => ({ ...(b || {}), plan: d }));
+      if (d.type === "progress") setTplBusy((b: any) => ({ ...(b || {}), phase: "solve", ...d }));
+      if (d.type === "error") {
+        setTplError(d.message);
+        setTplBusy(null);
+        releaseTpl();
+      }
+      if (d.type === "result") {
+        tplRun.current = { ...d.result, scenario: built.scenario, context: built.context, template: t };
+        setTplMB(d.result.metrics?.memoryBytes || 0);
+        setTplBusy({ phase: "sample" });
+        w.postMessage({ type: "sample", runId: d.result.runId, street: tplStreet });
+      }
+      if (d.type === "sample") {
+        const r = tplRun.current;
+        const nodes = { ...r.nodes };
+        for (const n of d.nodes) nodes[JSON.stringify(n.path)] = n;
+        r.nodes = nodes;
+        const last = d.nodes[d.nodes.length - 1];
+        const tree = r.input.betSizes !== r.requestedInput?.betSizes || r.input.raiseSizes !== r.requestedInput?.raiseSizes ? ` Árbol reducido por memoria: apuestas ${r.input.betSizes}; raises ${r.input.raiseSizes || "ninguno"}.` : "";
+        openProQuestion(r, `Spot realista · ${r.template.label} · flop ${r.input.board}. La línea hasta tu decisión sigue las frecuencias del equilibrio.${tree}`, last);
+        setTplBusy(null);
+      }
+    };
+    w.onerror = (e: any) => {
+      setTplError("No se pudo ejecutar el motor: " + e.message);
+      setTplBusy(null);
+      releaseTpl();
+    };
+    w.postMessage({ type: "solve", input: { ...built.scenario.input, memoryLimitMb: budgetMb }, iterations: 120, tolerance: 0.5, autoSimplify: true, allowCompression: true, timeLimitMs: 90000, runId: crypto.randomUUID() });
+  };
+  useEffect(() => {
+    if (page !== "Práctica") releaseTpl();
+  }, [page]);
   const reopenDrill = (d: any) => {
     if (d.kind === "preflop") {
       setPreflopDrill({ ...d, created: Date.now() });
@@ -453,6 +497,10 @@ function App() {
     }
   };
   const practiceNext = () => {
+    if (practiceMode === "realista") {
+      sampleTpl();
+      return;
+    }
     if (practiceMode === "review") {
       const due = dueItems(srs);
       if (!due.length) {
@@ -494,12 +542,12 @@ function App() {
   };
   useEffect(() => {
     Promise.all([
-      db.get("hands"),
-      db.get("solutions"),
-      db.get("attempts"),
+      db.getZ("hands"),
+      db.getZ("solutions"),
+      db.getZ("attempts"),
       db.get("settings"),
-      db.get("drill"),
-      db.get("srs"),
+      db.getZ("drill"),
+      db.getZ("srs"),
     ])
       .then(async ([h, s, a, c, d, q]) => {
         if (q) setSrs(q);
@@ -630,7 +678,7 @@ function App() {
     setSolution(result);
     setNode(0);
     setCombo("");
-    await db.put("solutions", next);
+    await db.putZ("solutions", next);
   };
   const runSolver = () => {
     setSolverError("");
@@ -661,9 +709,32 @@ function App() {
     };
     w.postMessage({ input, iterations });
   };
+  // Paquete de historial ya procesado (.json o .json.gz): se fusiona sin servidor.
+  const importPack = async (f: File) => {
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    const text = bytes[0] === 0x1f && bytes[1] === 0x8b ? strFromU8(gunzipSync(bytes)) : strFromU8(bytes);
+    const data = JSON.parse(text);
+    const incoming = Array.isArray(data) ? data : Array.isArray(data?.hands) ? data.hands : null;
+    if (!incoming || incoming.some((h: any) => !h?.id || !Array.isArray(h.actions) || !Array.isArray(h.seats))) throw Error("El archivo no es un historial de PokerLab");
+    const all = [...new Map([...hands, ...incoming].map((h) => [h.id, h])).values()].sort((a, b) => a.date.localeCompare(b.date));
+    setHands(all);
+    await db.putZ("hands", all);
+    message(`${all.length - hands.length} manos nuevas · ${incoming.length - (all.length - hands.length)} ya estaban`);
+  };
   const importFiles = async (files: FileList | null) => {
     if (!files?.length) return;
     const selectedFiles = Array.from(files);
+    const packs = selectedFiles.filter((f) => /\.(json|gz|plab)$/i.test(f.name));
+    if (packs.length) {
+      setImporting(true);
+      try {
+        for (const f of packs) await importPack(f);
+      } catch (e) {
+        message("No se pudo importar: " + (e as Error).message);
+      }
+      setImporting(false);
+      if (packs.length === selectedFiles.length) return;
+    }
     setImporting(true);
     let w = new ImportWorker();
     let salt = (await db.get("salt").catch(() => null)) || crypto.randomUUID();
@@ -702,10 +773,14 @@ function App() {
     w.postMessage({ files: fs, hero, salt });
   };
   const recordAttempt = (attempt: any, d: any) => {
-    const next = [attempt, ...attempts].slice(0, 2000);
-    setAttempts(next);
-    db.put("attempts", next).catch(() => {});
-    saveSrs({ ...srs, [d.key]: schedule(srs[d.key], d.key, d, attempt.correct) });
+    const list = [attempt, ...attempts].slice(0, 2000);
+    setAttempts(list);
+    db.putZ("attempts", list).catch(() => {});
+    // Repasos acotados: como máximo 80 ejercicios (se descartan los más antiguos).
+    const next = { ...srs, [d.key]: schedule(srs[d.key], d.key, d, attempt.correct) };
+    const keys = Object.keys(next).sort((a, b) => (next[b].last || 0) - (next[a].last || 0));
+    for (const k of keys.slice(80)) delete next[k];
+    saveSrs(next);
   };
   const answerDrill = (idx: number) => {
     setAnswer(idx);
@@ -714,13 +789,13 @@ function App() {
       { date: new Date().toISOString(), kind: "postflop", key: drill.key, concepts: drill.concepts, correct: e.verdict!.kind !== "worse", verdict: e.verdict!.kind, loss: e.verdict!.gap, tolerance: e.verdict!.tolerance, answer: idx, runId: drill.runId, path: drill.path, comboKey: drill.comboKey },
       drill,
     );
-    db.put("drill", { drill, answer: idx }).catch(() => {});
+    db.putZ("drill", { drill, answer: idx }).catch(() => {});
   };
   const answerPreflop = (option: string) => {
     setPreflopAnswer(option);
     const q = preflopDrill.question;
     recordAttempt({ date: new Date().toISOString(), kind: "preflop", key: preflopDrill.key, concepts: preflopDrill.concepts, correct: option === q.correct, answer: option, chartId: q.chartId, hand: q.hand }, preflopDrill);
-    db.put("drill", { drill: preflopDrill, answer: option }).catch(() => {});
+    db.putZ("drill", { drill: preflopDrill, answer: option }).catch(() => {});
   };
   const nav = [
     { name: "Inicio", icon: Home },
@@ -863,7 +938,7 @@ function App() {
           <input
             ref={fileInput}
             type="file"
-            accept=".zip,.txt"
+            accept=".zip,.txt,.json,.gz"
             multiple
             hidden
             onChange={(e) => {
@@ -908,7 +983,7 @@ function App() {
                     <b>{fmt(stats.decisions, 0)}</b>
                   </div>
                   <div className="kpi" role="listitem">
-                    <small>Validadas GTO</small>
+                    <small>Diagnósticos validados</small>
                     <b>0</b>
                   </div>
                 </div>
@@ -1005,9 +1080,9 @@ function App() {
             <>
               <div className="page-heading">
                 <div>
-                  <div className="eyebrow">ANÁLISIS POST-SESIÓN</div>
+                  <div className="eyebrow">TRACKER</div>
                   <h1>
-                    La historia de tu juego<span>.</span>
+                    Historial y estadísticas
                   </h1>
                   <p>
                     Resultados observados, decisiones reconstruidas y revisión
@@ -1062,6 +1137,8 @@ function App() {
                   <small>{fmt(coverage.counts.proxy, 0)} estudiables como proxy con supuestos</small>
                 </div>
               </div>
+              <Chart hands={filtered} unit={unit} setUnit={setUnit} />
+              <StatsTable hands={filtered} />
               <div className="notice">
                 <Info size={17} />
                 <span>
@@ -1070,7 +1147,6 @@ function App() {
                   toda la mesa.
                 </span>
               </div>
-              <Chart hands={filtered} unit={unit} setUnit={setUnit} />
               <section className="panel" aria-label="Cobertura del motor">
                 <SectionTitle title="Cobertura de tus decisiones" aside={<Badge>{fmt(coverage.total, 0)} decisiones del héroe</Badge>} />
                 <p className="section-description">
@@ -1295,9 +1371,9 @@ function App() {
             <>
               <div className="page-heading">
                 <div>
-                  <div className="eyebrow">TRAINER</div>
+                  <div className="eyebrow">ENTRENAMIENTO</div>
                   <h1>
-                    Convierte teoría en criterio<span>.</span>
+                    Práctica
                   </h1>
                   <p>Tablas preflop sin EV inventado y decisiones postflop con EV medido en un solve guardado.</p>
                 </div>
@@ -1313,6 +1389,14 @@ function App() {
                   </button>
                 </div>
               )}
+              {(drill?.v === 2 || preflopDrill) && !pickerOpen && practiceMode === "realista" && tplMB > 0 && (
+                <div className="engine-chip" role="status">
+                  <span>Motor del spot activo · {fmt(tplMB / 1048576, 0)} MB · se libera al salir</span>
+                  <button className="text-button" onClick={releaseTpl}>
+                    Liberar
+                  </button>
+                </div>
+              )}
               {(!(drill?.v === 2 || preflopDrill) || pickerOpen) && (
               <section className="panel practice-pick">
                 <div className="section-title">
@@ -1321,9 +1405,9 @@ function App() {
                 </div>
                 <div className="practice-segment" role="group" aria-label="Origen del ejercicio">
                   {[
+                    ["realista", "Spot realista"],
                     ["history", "De mis manos"],
-                    ["selected", "Elegir spot"],
-                    ["random", "Aleatorio"],
+                    ["selected", "Elegir"],
                     ["review", `Repasar (${dueItems(srs).length})`],
                   ].map(([key, label]) => (
                     <button key={key} className={practiceMode === key ? "active" : ""} aria-pressed={practiceMode === key} onClick={() => setPracticeMode(key)}>
@@ -1331,7 +1415,40 @@ function App() {
                     </button>
                   ))}
                 </div>
-                {practiceMode !== "review" && (
+                {practiceMode === "realista" && (
+                  <div className="tpl-form">
+                    <label className="field">
+                      Situación preflop
+                      <select value={tplId} onChange={(e) => setTplId(e.target.value)}>
+                        {TEMPLATES.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="field">
+                      Calle de la decisión
+                      <select value={tplStreet} onChange={(e) => setTplStreet(e.target.value)}>
+                        <option value="any">Cualquiera</option>
+                        <option value="flop">Flop</option>
+                        <option value="turn">Turn</option>
+                        <option value="river">River</option>
+                      </select>
+                    </label>
+                    <label className="field">
+                      Memoria del motor
+                      <select value={budgetMb} onChange={(e) => setBudgetMb(+e.target.value)}>
+                        {[128, 192, 256, 384, 512].map((m) => (
+                          <option key={m} value={m}>
+                            {m} MB
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                )}
+                {practiceMode !== "review" && practiceMode !== "realista" && (
                   <div className="practice-segment" role="group" aria-label="Calle">
                     {[
                       ["preflop", "Preflop · tabla"],
@@ -1383,8 +1500,31 @@ function App() {
                     </select>
                   </label>
                 )}
+                {practiceMode === "realista" && tplBusy && (
+                  <div className="tpl-progress" role="status" aria-live="polite">
+                    <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={tplBusy.total || 1} aria-valuenow={tplBusy.done || 0}>
+                      <i style={{ width: tplBusy.phase === "solve" ? (100 * (tplBusy.done || 0)) / (tplBusy.total || 1) + "%" : "100%" }} />
+                    </div>
+                    <small>
+                      {tplBusy.phase === "solve"
+                        ? `Resolviendo el flop ${tplBusy.flop?.join(" ") || ""} · ${tplBusy.done || 0}/${tplBusy.total} iteraciones${tplBusy.plan ? ` · ${tplBusy.plan.message.replace("Preparando ", "")}` : ""}${tplBusy.memoryBytes ? ` · ${fmt(tplBusy.memoryBytes / 1048576, 0)} MB` : ""}`
+                        : "Eligiendo una decisión según las frecuencias del equilibrio…"}
+                    </small>
+                  </div>
+                )}
+                {practiceMode === "realista" && tplError && <p className="error" role="alert">{tplError}</p>}
+                {practiceMode === "realista" && tplMB > 0 && !tplBusy && (
+                  <div className="engine-chip" role="status">
+                    <span>Motor del spot activo · {fmt(tplMB / 1048576, 0)} MB</span>
+                    <button className="text-button" onClick={releaseTpl}>
+                      Liberar
+                    </button>
+                  </div>
+                )}
                 <p className="small-muted">
-                  {practiceMode === "review"
+                  {practiceMode === "realista"
+                    ? "Mesa de 6 a 100 bb con la secuencia preflop completa y rangos de las tablas. Se resuelve el flop una vez (puede tardar 1–2 min en el móvil) y de ese cálculo salen muchas preguntas de flop, turn y river. Al salir de Práctica se libera la memoria."
+                    : practiceMode === "review"
                     ? "Repaso espaciado: los fallos vuelven a los 10 minutos; cada acierto alarga el intervalo (1, 3, 7 y 21 días)."
                     : practiceStreet === "preflop"
                       ? "Referencia: categorías del Excel facilitado (ZerosPoker). Algunos perfiles son NL20/NL50+ y no equivalen a NL2/NL10. Sin EV."
@@ -1392,7 +1532,12 @@ function App() {
                 </p>
                 <button
                   className="primary"
+                  disabled={!!tplBusy}
                   onClick={() => {
+                    if (practiceMode === "realista") {
+                      tplMB > 0 ? sampleTpl() : prepareTpl();
+                      return;
+                    }
                     if (practiceMode === "selected" && practiceStreet === "postflop") {
                       const r = proSolutions.find((x) => x.runId === practiceChartId);
                       if (r) openProQuestion(r, "Solución postflop seleccionada.", r.decisionPath ? r.nodes[JSON.stringify(r.decisionPath)] : undefined);
@@ -1400,9 +1545,14 @@ function App() {
                     } else practiceNext();
                   }}
                 >
-                  Generar ejercicio <ArrowRight size={16} />
+                  {practiceMode === "realista" ? (tplMB > 0 ? "Otra decisión del mismo flop" : "Preparar spot realista") : "Generar ejercicio"} <ArrowRight size={16} />
                 </button>
-                {practiceStreet === "postflop" && practiceMode !== "review" && (
+                {practiceMode === "realista" && tplMB > 0 && (
+                  <button className="secondary" disabled={!!tplBusy} onClick={prepareTpl}>
+                    Nuevo flop
+                  </button>
+                )}
+                {practiceStreet === "postflop" && practiceMode !== "review" && practiceMode !== "realista" && (
                   <div className="sp-row-actions">
                     {!proSolutions.length && (
                       <button className="secondary" onClick={() => navigate("Estudio")}>
@@ -1498,15 +1648,17 @@ function App() {
                                 <button className="primary" onClick={practiceNext}>
                                   Siguiente decisión <ArrowRight size={16} />
                                 </button>
-                                <button
-                                  className="secondary"
-                                  onClick={() => {
-                                    setOpenRequest({ runId: drill.runId, path: drill.path, comboKey: drill.comboKey, created: Date.now() });
-                                    navigate("Estudio");
-                                  }}
-                                >
-                                  Ver solución completa
-                                </button>
+                                {!String(drill.run?.scenario?.origin?.spotId || "").startsWith("tpl:") && (
+                                  <button
+                                    className="secondary"
+                                    onClick={() => {
+                                      setOpenRequest({ runId: drill.runId, path: drill.path, comboKey: drill.comboKey, created: Date.now() });
+                                      navigate("Estudio");
+                                    }}
+                                  >
+                                    Ver solución completa
+                                  </button>
+                                )}
                                 <button className="secondary" onClick={() => reopenDrill(drill)}>
                                   Repetir este spot
                                 </button>
@@ -1567,7 +1719,7 @@ function App() {
                 <div>
                   <div className="eyebrow">TU ESPACIO DE ESTUDIO</div>
                   <h1>
-                    Sigue profundizando<span>.</span>
+                    Más
                   </h1>
                   <p>
                     Conceptos, observaciones, cálculos y control de tus datos.
@@ -1726,6 +1878,19 @@ function App() {
                       importaciones.
                     </p>
                   </section>
+                  <StoragePanel
+                    onCleared={(what: string) => {
+                      if (what === "solves") setProSolutions([]);
+                      if (what === "practice") {
+                        setAttempts([]);
+                        setSrs({});
+                        setDrill(null);
+                        setPreflopDrill(null);
+                      }
+                      message("Espacio liberado");
+                    }}
+                    releaseEngines={() => releaseTpl()}
+                  />
                   <section className="panel">
                     <SectionTitle title="Privacidad y copias" />
                     <p>
@@ -1777,9 +1942,9 @@ function App() {
                               )
                             )
                               throw Error("Copia incompatible");
-                            await db.put("hands", r.hands);
-                            await db.put("solutions", r.solutions);
-                            await db.put("attempts", r.attempts);
+                            await db.putZ("hands", r.hands);
+                            await db.putZ("solutions", r.solutions);
+                            await db.putZ("attempts", r.attempts);
                             await db.put("notes", r.notes || {});
                             if (r.salt) await db.put("salt", r.salt);
                             if (r.settings) {
@@ -1788,7 +1953,7 @@ function App() {
                             }
                             setDrill(null);
                             setAnswer(null);
-                            await db.put("drill", null);
+                            await db.putZ("drill", null);
                             setHands(r.hands);
                             setSolutions(r.solutions);
                             setSolution(r.solutions[0] || null);
@@ -1819,7 +1984,7 @@ function App() {
                             className="danger-button"
                             onClick={async () => {
                               await db.reset();
-                              await db.put("hands", []);
+                              await db.putZ("hands", []);
                               setHands([]);
                               setSolutions([]);
                               setSolution(null);
@@ -1846,7 +2011,7 @@ function App() {
                         onClick={async () => {
                           const x = await loadInitialData();
                           setHands(x);
-                          await db.put("hands", x);
+                          await db.putZ("hands", x);
                           message("Muestra inicial restaurada");
                         }}
                       >
@@ -2120,7 +2285,7 @@ function Replay({ hand: h, onClose, reduceMotion, onStudy, onPreflop, initialInd
             <section className="sp-panel" aria-label="Tu decisión">
               <h3>Tu decisión en este punto</h3>
               <p>
-                Acciones legales: <b>{snap.legalActions.join(" · ")}</b>
+                Acciones posibles: <b>{snap.legalActions.map((x) => LEGAL_LABEL[x] || x).join(" · ")}</b>
                 {snap.toCall ? (
                   <>
                     {" "}· para pagar {fmt(snap.toCall)} bb · pot odds brutas {fmt((snap.potOdds || 0) * 100)} % (sin rake ni acción futura)
@@ -2136,7 +2301,7 @@ function Replay({ hand: h, onClose, reduceMotion, onStudy, onPreflop, initialInd
                   className="primary"
                   onClick={() => {
                     try {
-                      onStudy({ scenario: scenarioFromHistory(spot, index), context: spot });
+                      onStudy({ scenario: scenarioFromHistory(spot, index, { charts: preflopSource.charts }), context: spot });
                     } catch (e) {
                       setStudyError(String((e as Error).message));
                     }
@@ -2193,6 +2358,61 @@ function Replay({ hand: h, onClose, reduceMotion, onStudy, onPreflop, initialInd
         </details>
       </section>
     </div>
+  );
+}
+const STORE_LABEL: Record<string, string> = {
+  hands: "Historial de manos",
+  "pro-solutions": "Soluciones del solver",
+  srs: "Repasos de práctica",
+  attempts: "Intentos de práctica",
+  drill: "Ejercicio en curso",
+  notes: "Notas",
+  solutions: "Cálculos antiguos (river)",
+};
+function StoragePanel({ onCleared, releaseEngines }: any) {
+  const [u, setU] = useState<any>(null);
+  const refresh = () => db.usage().then(setU).catch(() => setU({ rows: [], total: 0 }));
+  useEffect(() => {
+    refresh();
+  }, []);
+  const mb = (b: number) => new Intl.NumberFormat("es-ES", { maximumFractionDigits: 1 }).format(b / 1048576) + " MB";
+  const clear = async (keys: string[], what: string) => {
+    for (const k of keys) await db.delZ(k);
+    onCleared(what);
+    refresh();
+  };
+  return (
+    <section className="panel" aria-label="Almacenamiento">
+      <SectionTitle title="Almacenamiento en este dispositivo" aside={u ? <Badge>{mb(u.total)}</Badge> : null} />
+      <p className="small-muted">El solver solo usa memoria mientras calcula o exploras un spot: se libera al salir de la pantalla, a los 30 s en segundo plano o con «Liberar». En disco se guardan, comprimidos, el historial, como máximo 6 soluciones y 80 repasos.</p>
+      {u && (
+        <table className="opp-table">
+          <tbody>
+            {u.rows
+              .filter((r: any) => r.bytes > 512)
+              .sort((a: any, b: any) => b.bytes - a.bytes)
+              .map((r: any) => (
+                <tr key={r.key}>
+                  <td>{STORE_LABEL[r.key] || r.key}</td>
+                  <td>{mb(r.bytes)}</td>
+                </tr>
+              ))}
+          </tbody>
+        </table>
+      )}
+      {u?.used != null && <p className="small-muted">Uso total del navegador para esta app: {mb(u.used)}{u.quota ? ` de ${mb(u.quota)} disponibles` : ""}.</p>}
+      <div className="sp-row-actions">
+        <button className="secondary" onClick={() => releaseEngines()}>
+          Liberar memoria del motor
+        </button>
+        <button className="secondary" onClick={() => clear(["pro-solutions", "solutions"], "solves")}>
+          Borrar soluciones guardadas
+        </button>
+        <button className="secondary" onClick={() => clear(["srs", "attempts", "drill"], "practice")}>
+          Borrar práctica
+        </button>
+      </div>
+    </section>
   );
 }
 function Pool({ hands }: any) {

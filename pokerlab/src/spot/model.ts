@@ -7,6 +7,7 @@ import { duplicates, handClassOf, isCard } from "./cards.ts";
 export const SPOT_SCHEMA = "pokerlab.spot/1" as const;
 export type Street = "preflop" | "flop" | "turn" | "river";
 export const STREETS: Street[] = ["preflop", "flop", "turn", "river"];
+export const LEGAL_LABEL: Record<string, string> = { fold: "no ir", check: "pasar", call: "igualar", bet: "apostar", raise: "subir", allin: "all-in" };
 export const STREET_LABEL: Record<Street, string> = {
   preflop: "Preflop",
   flop: "Flop",
@@ -57,11 +58,11 @@ export const ACTION_LABEL: Record<ActionKind, string> = {
   "post-sb": "Ciega pequeña",
   "post-bb": "Ciega grande",
   "post-ante": "Ante",
-  fold: "Fold",
-  check: "Check",
-  call: "Call",
-  bet: "Bet",
-  raise: "Raise",
+  fold: "No ir",
+  check: "Pasar",
+  call: "Igualar",
+  bet: "Apostar",
+  raise: "Subir",
   pending: "Decisión pendiente",
 };
 

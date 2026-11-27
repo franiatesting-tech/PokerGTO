@@ -147,3 +147,102 @@ export function observedByPosition(hands: any[]) {
     .map(([position, v]) => ({ position, n: v.n, bb100: v.n ? (v.bb / v.n) * 100 : 0 }))
     .sort((a, b) => b.n - a.n);
 }
+
+// ---------------------------------------------------------------------------
+// Estadísticas tipo tracker por posición (numerador / denominador por stat)
+// ---------------------------------------------------------------------------
+export interface StatCell { k: number; n: number }
+export interface PositionRow {
+  position: string;
+  hands: number;
+  bb100: number;
+  vpip: StatCell;
+  pfr: StatCell;
+  threeBet: StatCell;
+  foldTo3Bet: StatCell;
+  cbet: StatCell;
+  foldToCbet: StatCell;
+  wtsd: StatCell;
+  wsd: StatCell;
+}
+const POS_ORDER = ["UTG", "HJ", "CO", "BTN", "SB", "BB", "BTN/SB"];
+function handFlags(h: any) {
+  const hero = HERO(h);
+  const acts = heroActs(h),
+    pa = pre(acts);
+  const f: Record<string, [number, number]> = {};
+  const inc = (k: string, hit: boolean) => {
+    const v = f[k] || [0, 0];
+    v[1]++;
+    if (hit) v[0]++;
+    f[k] = v;
+  };
+  if (!pa.length) return f;
+  inc("vpip", !!h.vpip);
+  inc("pfr", !!h.pfr);
+  const first = pa[0];
+  const priorVol = h.actions.slice(0, h.actions.indexOf(first)).some((a: any) => a.street === "preflop" && (a.type === "calls" || a.type === "raises"));
+  if (first.before.raises === 1) inc("threeBet", first.type === "raises");
+  if (!priorVol && first.type === "raises") {
+    const second = pa[1];
+    if (second && second.before.raises === 2) inc("foldTo3Bet", second.type === "folds");
+  }
+  const sawFlop = h.board?.length >= 3 && !acts.some((a: any) => a.street === "preflop" && a.type === "folds");
+  if (sawFlop) {
+    inc("wtsd", !!h.showdown);
+    const fa = acts.filter((a: any) => a.street === "flop");
+    if (flopPlayers(h) === 2 && fa.length) {
+      const aggressor = lastPreflopRaiser(h);
+      if (aggressor === hero) {
+        const chance = fa.find((a: any) => a.before.call === 0);
+        if (chance) inc("cbet", chance.type === "bets");
+      } else if (aggressor) {
+        const firstBet = h.actions.find((a: any) => a.street === "flop" && a.type === "bets");
+        if (firstBet?.player === aggressor) {
+          const facing = fa.find((a: any) => h.actions.indexOf(a) > h.actions.indexOf(firstBet));
+          if (facing) inc("foldToCbet", facing.type === "folds");
+        }
+      }
+    }
+  }
+  if (h.showdown) inc("wsd", h.net > 0);
+  return f;
+}
+export function statsByPosition(hands: any[]): { rows: PositionRow[]; total: PositionRow } {
+  const make = (position: string): PositionRow => ({ position, hands: 0, bb100: 0, vpip: { k: 0, n: 0 }, pfr: { k: 0, n: 0 }, threeBet: { k: 0, n: 0 }, foldTo3Bet: { k: 0, n: 0 }, cbet: { k: 0, n: 0 }, foldToCbet: { k: 0, n: 0 }, wtsd: { k: 0, n: 0 }, wsd: { k: 0, n: 0 } });
+  const by = new Map<string, PositionRow>(),
+    total = make("Total");
+  const bb: Record<string, number> = {};
+  for (const h of hands) {
+    if (h.heroPresent === false) continue;
+    const p = h.position || "?";
+    if (!by.has(p)) by.set(p, make(p));
+    const flags = handFlags(h);
+    for (const row of [by.get(p)!, total]) {
+      row.hands++;
+      bb[row.position] = (bb[row.position] || 0) + h.netbb;
+      for (const [k, [hit, n]] of Object.entries(flags)) {
+        (row as any)[k].k += hit;
+        (row as any)[k].n += n;
+      }
+    }
+  }
+  for (const r of [...by.values(), total]) r.bb100 = r.hands ? (bb[r.position] / r.hands) * 100 : 0;
+  const rows = [...by.values()].sort((a, b) => POS_ORDER.indexOf(a.position) - POS_ORDER.indexOf(b.position));
+  return { rows, total };
+}
+/** Curvas acumuladas: total, con showdown y sin showdown (en bb o €). */
+export function winningsSeries(hands: any[], unit: "bb" | "€") {
+  let t = 0,
+    sd = 0,
+    nsd = 0;
+  const out = [{ t: 0, sd: 0, nsd: 0 }];
+  for (const h of hands) {
+    const v = unit === "€" ? h.net / 100 : h.netbb;
+    t += v;
+    if (h.showdown) sd += v;
+    else nsd += v;
+    out.push({ t, sd, nsd });
+  }
+  return out;
+}
